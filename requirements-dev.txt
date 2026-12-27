@@ -1,0 +1,5 @@
+# Для тестов, проверки стиля и сравнения с Isolation Forest
+-r requirements.txt
+pytest>=8.0,<10
+ruff>=0.14
+scikit-learn>=1.5,<2

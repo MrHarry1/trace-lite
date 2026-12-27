@@ -14,6 +14,7 @@ def plain(content: str) -> str:
 @pytest.mark.parametrize(("number", "expected"), [
     (1, "1 перевод"), (2, "2 перевода"), (5, "5 переводов"), (11, "11 переводов"), (12, "12 переводов"),
     (21, "21 перевод"), (102, "102 перевода"), (111, "111 переводов"), (0, "0 переводов"),
+    (5011, "5 011 переводов"),
 ])
 def test_plural(number, expected):
     assert plain(text.plural(number, "перевод", "перевода", "переводов")) == expected

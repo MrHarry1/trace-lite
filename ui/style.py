@@ -12,6 +12,7 @@ from html import escape
 
 import streamlit as st
 
+from trace_lite import text
 from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.scoring import Assessment
 
@@ -149,7 +150,7 @@ def levels_bar(counts: dict[str, int]) -> str:
     ranges = {HIGH: "высокий риск, 70–100", MEDIUM: "средний, 40–69", LOW: "низкий, 0–39"}
     bar = "".join(f'<span style="flex:{count} 0 0;background:{FILL[level]}"></span>'
                   for level, count in counts.items() if count)
-    key = "".join(f'<span><i style="background:{FILL[level]}"></i><b class="t-num">{count}</b> {ranges[level]}</span>'
+    key = "".join(f'<span><i style="background:{FILL[level]}"></i><b class="t-num">{text.number(count)}</b> {ranges[level]}</span>'
                   for level, count in counts.items())
     return f'<div class="t-bar">{bar}</div><div class="t-key">{key}</div>'
 

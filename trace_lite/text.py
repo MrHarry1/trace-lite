@@ -12,16 +12,16 @@ MONTHS = (
 )
 
 
-def plural(number: int, one: str, few: str, many: str) -> str:
+def plural(count: int, one: str, few: str, many: str) -> str:
     """Число со словом в нужной форме: 1 перевод, 2 перевода, 5 переводов."""
-    tail, last = abs(number) % 100, abs(number) % 10
+    tail, last = abs(count) % 100, abs(count) % 10
     if 10 < tail < 20 or last == 0 or last > 4:
         word = many
     elif last == 1:
         word = one
     else:
         word = few
-    return f"{number}{NBSP}{word}"
+    return f"{number(count)}{NBSP}{word}"
 
 
 def number(value: float) -> str:

@@ -353,12 +353,13 @@ def _captions(
     in_column = _columns(view)
     first, last = min(in_column), max(in_column)
     is_crowded = max(in_column.values()) > CROWDED
+    is_fan = last - first == 1 and max(in_column.values()) > 1  # стрелки веером из одного узла или в один
     shown, places = [], []
     for name, (x, y) in view.positions.items():
         count = in_column[x]
         if layout == "ring":
             place, has_room = _outside((x, y)), True
-        elif x in (first, last) and (count > 1 or layout == "arcs"):
+        elif x in (first, last) and (count > 1 or is_fan or layout == "arcs"):
             place, has_room = "middle left" if x == first else "middle right", count <= 2 or not is_crowded
         else:
             place, has_room = _off_arrows((x, y), in_column), count == 1 or not is_crowded

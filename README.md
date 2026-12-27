@@ -1,5 +1,7 @@
 # TRACE Lite
 
+[![Тесты](https://github.com/MrHarry1/trace-lite/actions/workflows/tests.yml/badge.svg)](https://github.com/MrHarry1/trace-lite/actions/workflows/tests.yml)
+
 Помощник антифрод-аналитика. Вы загружаете CSV с переводами, а система показывает, что проверить
 сначала: подозрительные операции с оценкой от 0 до 100, причины простыми словами и путь денег между счетами.
 
@@ -11,8 +13,9 @@
 
 ## Запуск
 
-Нужен Python 3.11 или новее. Скачайте репозиторий (кнопка **Code**, затем **Download ZIP**, или `git clone`)
-и откройте терминал в его папке.
+Нужен Python 3.11 или новее. Скачайте [архив](https://github.com/MrHarry1/trace-lite/archive/refs/heads/main.zip)
+и распакуйте его или выполните `git clone https://github.com/MrHarry1/trace-lite.git`. Затем откройте терминал
+в папке проекта.
 
 Windows:
 

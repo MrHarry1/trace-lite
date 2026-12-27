@@ -158,6 +158,12 @@ def levels_bar(counts: dict[str, int]) -> str:
     return f'<div class="t-bar">{bar}</div><div class="t-key">{key}</div>'
 
 
+# Streamlit объявляет любую страницу английской. Ставим русский язык, чтобы его верно читали программы экранного
+# доступа, и запрещаем перевод в браузере: он подменяет текст, и страница перестаёт обновляться.
+RUSSIAN_PAGE = "<script>document.documentElement.lang = 'ru'; document.documentElement.translate = false</script>"
+
+
 def footer() -> None:
     """Одинаковая подпись внизу каждой страницы."""
-    html(f'<div class="t-foot">{DISCLAIMER}. Решение всегда принимает человек.</div>')
+    st.html(f'<div class="t-foot">{DISCLAIMER}. Решение всегда принимает человек.</div>{RUSSIAN_PAGE}',
+            unsafe_allow_javascript=True)

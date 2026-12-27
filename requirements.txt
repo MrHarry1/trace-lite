@@ -1,5 +1,5 @@
 # Нужен Python 3.11 или новее
-streamlit>=1.60,<2
+streamlit>=1.69,<2
 pandas>=2.2,<4
 networkx>=3.3,<4
 plotly>=6.0,<8

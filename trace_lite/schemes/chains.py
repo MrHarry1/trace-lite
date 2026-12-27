@@ -33,12 +33,17 @@ def find_chains(ledger: Ledger, profiles: dict[str, Profile], config: Config) ->
 def _forwarded(
     ledger: Ledger, profiles: dict[str, Profile], config: Config
 ) -> list[tuple[str, str]]:
-    """Счёт получил крупную сумму и отправил её дальше: целиком или частями."""
+    """Счёт получил крупную сумму и отправил её дальше: целиком или частями.
+
+    Начинается всё с крупной суммы, а дальше следим и за мелкими частями, на которые её раздробили.
+    """
     limits = config.thresholds
     window = timedelta(minutes=limits.transit_minutes)
-    links = []
+    links: list[tuple[str, str]] = []
+    moving: set[str] = set()  # операции, в которых крупная сумма уже идёт дальше
     for income in ledger.transfers:
-        if not ledger.is_large(income, config) or profiles[income.sender].is_payroll:
+        is_watched = ledger.is_large(income, config) or income.id in moving
+        if not is_watched or profiles[income.sender].is_payroll:
             continue
         spent = [
             item for item in ledger.sent_after(income.receiver, income.time, window)
@@ -49,6 +54,7 @@ def _forwarded(
         parts = [whole] if whole else [item for item in spent if item.amount < needed]
         if parts and needed <= sum(item.amount for item in parts) <= income.amount:
             links += [(income.id, item.id) for item in parts]
+            moving.update(item.id for item in parts)
     return links
 
 

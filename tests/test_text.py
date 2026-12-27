@@ -1,0 +1,46 @@
+"""Формулировки: склонения, суммы и время."""
+
+from datetime import timedelta
+
+import pytest
+
+from trace_lite import text
+
+
+def plain(content: str) -> str:
+    return content.replace(text.NBSP, " ")
+
+
+@pytest.mark.parametrize(("number", "expected"), [
+    (1, "1 перевод"), (2, "2 перевода"), (5, "5 переводов"), (11, "11 переводов"), (12, "12 переводов"),
+    (21, "21 перевод"), (102, "102 перевода"), (111, "111 переводов"), (0, "0 переводов"),
+])
+def test_plural(number, expected):
+    assert plain(text.plural(number, "перевод", "перевода", "переводов")) == expected
+
+
+@pytest.mark.parametrize(("ratio", "expected"), [
+    (2.4, "в 2,4 раза"), (8.0, "в 8 раз"), (3.0, "в 3 раза"), (9.96, "в 10 раз"), (12.7, "в 13 раз"),
+    (22.1, "в 22 раза"), (113.2, "в 113 раз"), (1500, "в 1 500 раз"),
+])
+def test_times(ratio, expected):
+    assert plain(text.times(ratio)) == expected
+
+
+@pytest.mark.parametrize(("share", "expected"), [
+    (0.102, "10%"), (0.014, "1,4%"), (0.02, "2%"), (1.0, "100%"), (0.0, "0%"), (0.0004, "0%"),
+])
+def test_percent(share, expected):
+    assert text.percent(share) == expected
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [
+    (10, "меньше минуты"), (25 * 60, "25 мин"), (78 * 60, "1 ч 18 мин"), (3600, "1 ч"), (51 * 3600, "2 дн 3 ч"),
+])
+def test_duration(seconds, expected):
+    assert plain(text.duration(timedelta(seconds=seconds))) == expected
+
+
+def test_money():
+    assert plain(text.money(752_000)) == "752 000 ₸"
+    assert plain(text.money_short(52_570_190)) == "52,6 млн ₸"

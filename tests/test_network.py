@@ -1,0 +1,66 @@
+"""Граф: направление денег, соседи на 1–2 шага, группы счетов."""
+
+from trace_lite.codes import CHAIN, RING
+from trace_lite.config import HIGH
+from trace_lite.network import (
+    account_view,
+    group_view,
+    network_view,
+    risk_groups,
+    scheme_view,
+)
+from trace_lite.roles import MERCHANT
+
+
+def test_arrows_go_from_sender_to_receiver(demo):
+    graph = network_view(demo).graph
+    item = demo.ledger.by_id["T000433"]
+    assert item in graph.edges[item.sender, item.receiver]["transfers"]
+    assert sum(data["amount"] for _, _, data in graph.edges(data=True)) == demo.transactions["amount"].sum()
+
+
+def test_chain_is_drawn_from_left_to_right(demo):
+    for scheme in demo.schemes:
+        if scheme.kind == CHAIN:
+            view = scheme_view(demo, scheme)
+            assert all(view.positions[item.sender][0] < view.positions[item.receiver][0] for item in scheme.transfers)
+
+
+def test_ring_is_drawn_in_a_circle(demo):
+    ring = next(scheme for scheme in demo.schemes if scheme.kind == RING)
+    radius = {round(x * x + y * y, 6) for x, y in scheme_view(demo, ring).positions.values()}
+    assert radius == {1.0}
+
+
+def test_neighbours_of_an_account(demo):
+    one, two = account_view(demo, "ACC0108", 1), account_view(demo, "ACC0108", 2)
+    assert set(one.positions) == {"ACC0127", "ACC0108", "ACC0216"}
+    assert set(two.positions) == {"ACC0214", "ACC0127", "ACC0108", "ACC0216", "ACC0060"}
+    assert one.positions["ACC0127"][0] < one.positions["ACC0108"][0] < one.positions["ACC0216"][0]
+
+
+def test_shops_are_shown_on_request(demo):
+    account = "ACC0214"
+    shops = {name for name, role in demo.roles.items() if role == MERCHANT}
+    assert not shops & set(account_view(demo, account, 1).positions)
+    assert shops & set(account_view(demo, account, 1, with_shops=True).positions)
+
+
+def test_every_account_can_be_drawn(demo):
+    for account in demo.accounts:
+        view = account_view(demo, account, 2, with_shops=True)
+        assert view.positions[account] == (0.0, 0.0)
+        assert set(view.graph) == set(view.positions)
+
+
+def test_groups_cover_every_risky_account_once(demo):
+    groups = risk_groups(demo)
+    accounts = [account for group in groups for account in group.accounts]
+    risky = {name for item in demo.ledger.transfers if demo.transfers[item.id].level == HIGH
+             for name in (item.sender, item.receiver)}
+    assert len(accounts) == len(set(accounts))
+    assert set(accounts) == risky
+    assert [group.accounts for group in groups] == [group.accounts for group in risk_groups(demo)]
+    assert max(len(group.schemes) for group in groups) >= 3  # одна группа связывает несколько дел
+    for group in groups:
+        assert set(group_view(demo, group).positions) <= set(group.accounts)

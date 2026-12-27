@@ -27,12 +27,14 @@ COLUMNS = {
 
 UNKNOWN = "не указан"
 MAX_ROWS = 100_000
+MAX_AGE_DAYS = 36_500  # сто лет: больший возраст счёта считаем опечаткой
 
 DATE_FORMATS = (
     "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
     "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
 )
-TIME_ZONE = r"(:\d{2}(?:\.\d+)?)\s*(?:Z|[+-]\d{2}:?\d{2})$"
+ISO_DATE = r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
+TIME_ZONE = r"(:\d{2}(?:\.\d+)?)\s*(?:Z|[+-]\d{2}(?::?\d{2})?)$"
 
 
 class CsvError(ValueError):
@@ -87,18 +89,12 @@ def _decode(raw: bytes) -> str:
 
 def _split_rows(text: str) -> tuple[pd.DataFrame, list[int]]:
     """Делит текст на ячейки. Разделитель определяется по строке заголовков."""
-    lines = text.splitlines()
-    header = next((line for line in lines if line.strip()), "")
+    header = next((line for line in text.splitlines() if line.strip()), "")
     separator = max(",;\t|", key=header.count)
-    try:
-        cells = [
-            (reader_line, [cell.strip() for cell in row])
-            for reader_line, row in _numbered(csv.reader(io.StringIO(text), delimiter=separator))
-            if any(cell.strip() for cell in row)
-        ]
-    except csv.Error as error:
-        raise CsvError(f"Не удалось разобрать CSV: {error}.") from error
-
+    cells = [
+        (line, [cell.strip() for cell in row])
+        for line, row in _read_rows(text, separator) if any(cell.strip() for cell in row)
+    ]
     if not cells:
         raise CsvError("Файл пустой: в нём только разделители. Выберите CSV с транзакциями.")
 
@@ -113,8 +109,21 @@ def _split_rows(text: str) -> tuple[pd.DataFrame, list[int]]:
     return table, too_long
 
 
-def _numbered(reader) -> list[tuple[int, list[str]]]:
-    return [(reader.line_num, row) for row in reader]
+def _read_rows(text: str, separator: str) -> list[tuple[int, list[str]]]:
+    """Номера строк и их ячейки. Незакрытая кавычка портит одну строку, а не весь остаток файла."""
+    try:
+        reader = csv.reader(io.StringIO(text), delimiter=separator)
+        rows = [(reader.line_num, row) for row in reader]
+    except csv.Error:
+        rows = []
+    if rows and not any("\n" in cell for _, row in rows for cell in row):
+        return rows
+    one_by_one = [
+        (number, line.rstrip("\r\n").replace('"', "").split(separator))
+        for number, line in enumerate(io.StringIO(text), start=1)
+    ]
+    width = next((len(row) for _, row in one_by_one if any(row)), 0)  # ширина строки заголовков
+    return max(rows, one_by_one, key=lambda found: sum(len(row) == width for _, row in found))
 
 
 def _check_columns(table: pd.DataFrame) -> pd.DataFrame:
@@ -144,13 +153,13 @@ def _check_rows(table: pd.DataFrame, too_long: list[int]) -> Loaded:
     clean["channel"] = table["channel"].astype(str).str.lower().replace("", UNKNOWN)
     clean["city"] = table["city"].astype(str).replace("", UNKNOWN)
     age = pd.to_numeric(table["sender_account_age_days"], errors="coerce")
-    clean["sender_account_age_days"] = age.where(age >= 0).astype(float)
+    clean["sender_account_age_days"] = age.where(age.between(0, MAX_AGE_DAYS)).astype(float)
 
     checks = {
         "лишние ячейки в строке": clean.index.isin(too_long),
         "нет номера операции": clean["transaction_id"] == "",
         "номер операции повторяется": clean["transaction_id"].duplicated() & (clean["transaction_id"] != ""),
-        "не распознана дата": clean["timestamp"].isna(),
+        "не распознаны дата и время": clean["timestamp"].isna(),
         "сумма не число или не больше нуля": ~(clean["amount"] > 0),
         "нет счёта отправителя": clean["sender_account"] == "",
         "нет счёта получателя": clean["receiver_account"] == "",
@@ -178,9 +187,10 @@ def _parse_dates(values: pd.Series) -> pd.Series:
     """Понимает ISO (2026-11-14 03:12:45) и привычную запись 14.11.2026 03:12.
 
     Часовой пояс отбрасывается: для признака «ночь» важно местное время операции.
+    Дата без времени не подходит: по ней нельзя проверить ни ночь, ни паузы между переводами.
     """
     local = values.astype(str).str.replace(TIME_ZONE, r"\1", regex=True)
-    parsed = pd.to_datetime(local, format="ISO8601", errors="coerce")
+    parsed = pd.to_datetime(local.where(local.str.fullmatch(ISO_DATE)), format="ISO8601", errors="coerce")
     for date_format in DATE_FORMATS:
         if not parsed.isna().any():
             break
@@ -195,4 +205,4 @@ def _parse_amount(value: str) -> float | None:
         text = text.replace(",", "") if text.rfind(".") > text.rfind(",") or "." not in text \
             else text.replace(".", "").replace(",", ".")
     text = text.replace(",", ".")
-    return float(text) if re.fullmatch(r"\d+(\.\d+)?", text) else None
+    return float(text) if re.fullmatch(r"\d{1,15}(\.\d+)?", text) else None

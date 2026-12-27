@@ -26,10 +26,14 @@ def header(analysis: Analysis) -> None:
     urgent = sum(analysis.riskiest(scheme).score >= LEVEL_HIGH for scheme in analysis.schemes)
     left, right = st.columns([4, 1], vertical_alignment="bottom")
     with left:
-        st.title(f"Проверить стоит {text.plural(counts[HIGH], 'операцию', 'операции', 'операций')} "
-                 f"из {text.number(len(table))}")
-        style.lead(f"Они складываются в {text.plural(urgent, 'дело', 'дела', 'дел')}: "
-                   "связанные операции собраны вместе, начинайте с верхнего.")
+        if counts[HIGH]:
+            st.title(f"Проверить стоит {text.plural(counts[HIGH], 'операцию', 'операции', 'операций')} "
+                     f"из {text.number(len(table))}")
+            style.lead(f"Они складываются в {text.plural(urgent, 'дело', 'дела', 'дел')}: "
+                       "связанные операции собраны вместе, начинайте с верхнего.")
+        else:
+            st.title("Операций с высоким риском нет")
+            style.lead("Ни одна оценка не дошла до 70. Остальные можно посмотреть в разделе «Операции».")
     with right:
         st.download_button("Скачать results.csv", results_csv(analysis), "results.csv", "text/csv",
                            type="primary", on_click="ignore", width="stretch",
@@ -42,6 +46,9 @@ def header(analysis: Analysis) -> None:
 
 def cases(analysis: Analysis) -> None:
     """Очередь дел от самых важных."""
+    if not analysis.schemes:
+        st.info("Связанных подозрительных операций в этом файле не нашлось.")
+        return
     kinds = Counter(scheme.kind for scheme in analysis.schemes)
     chosen = st.pills("Вид схемы", list(kinds), selection_mode="multi", label_visibility="collapsed",
                       format_func=lambda kind: f"{NAMES[kind]} {kinds[kind]}")

@@ -95,6 +95,9 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 [data-testid="stFileUploaderDropzoneInstructions"] span::after {{
   content: "или перетащите его сюда. CSV до 50 МБ"; font-size: 0.875rem; }}
 
+/* Реклама Streamlit для разработчиков. Она видна, если на компьютере есть ИИ-помощник для кода, и закрывает кнопки. */
+[data-testid="stSkillsNudge"] {{ display: none; }}
+
 .t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED};
   font-size: 0.875rem; }}
 </style>

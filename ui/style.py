@@ -30,12 +30,12 @@ DISCLAIMER = "Подсказка для аналитика, не автомат�
 
 CSS = f"""
 <style>
-[data-testid="stHeader"] {{ background: {INK}; }}
-[data-testid="stHeader"] a, [data-testid="stHeader"] a span, [data-testid="stHeader"] button {{ color: #C9D8DD; }}
-[data-testid="stHeader"] a[aria-current="page"], [data-testid="stHeader"] a[aria-current="page"] span {{
+.stAppHeader, .stSidebar {{ background: {INK}; }}  /* на телефоне меню открывается сбоку */
+:is(.stAppHeader, .stSidebar) :is(a, a span, button, button span) {{ color: #C9D8DD; }}
+:is(.stAppHeader, .stSidebar) a[aria-current="page"], :is(.stAppHeader, .stSidebar) a[aria-current="page"] span {{
   color: #FFFFFF; font-weight: 600; }}
-[data-testid="stHeader"] a:hover {{ background: #1D3A46; }}
-[data-testid="stHeader"] a[aria-current="page"] {{ background: #25505F; }}
+:is(.stAppHeader, .stSidebar) a:hover {{ background: #1D3A46; }}
+:is(.stAppHeader, .stSidebar) a[aria-current="page"] {{ background: #25505F; }}
 [data-testid="stMainBlockContainer"] {{ max-width: 1320px; padding-top: 5.25rem; padding-bottom: 3rem; }}
 h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-note {{ color: {MUTED}; font-size: 0.875rem; line-height: 1.45; max-width: 75ch; margin: 0; }}

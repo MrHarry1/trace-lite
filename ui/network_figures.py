@@ -251,8 +251,8 @@ def _route(view: View, sender: str, receiver: str) -> list[Point]:
 
 
 def _covers(node: Point, point: Point) -> bool:
-    """Попадает ли точка дуги на узел или на подпись под ним."""
-    return abs(point[0] - node[0]) < 0.17 and -1.0 < point[1] - node[1] < 0.4
+    """Попадает ли точка дуги на узел или на подпись над ним и под ним."""
+    return abs(point[0] - node[0]) < 0.17 and abs(point[1] - node[1]) < 1.0
 
 
 def _between(start: Point, end: Point) -> Point:
@@ -345,7 +345,7 @@ def _captions(
         elif x in (first, last) and (count > 1 or layout == "arcs"):
             place, has_room = "middle left" if x == first else "middle right", count <= 2 or not is_crowded
         else:
-            place, has_room = _below(x, in_column), count == 1 or not is_crowded
+            place, has_room = _off_arrows((x, y), in_column), count == 1 or not is_crowded
         role = account_roles.get(name, roles.ORDINARY)
         caption = f"<b>{name}</b>" if name == centre else name
         if name in details:
@@ -358,10 +358,13 @@ def _captions(
     return shown, places
 
 
-def _below(x: float, in_column: Counter[float]) -> str:
-    """Подпись под узлом. Если с одной стороны сходится много стрелок, сдвигаем её в другую."""
+def _off_arrows(point: Point, in_column: Counter[float]) -> str:
+    """Место подписи внутри рисунка: там, куда приходит меньше стрелок."""
+    x, y = point
+    if in_column[x] > 2:  # к верхним узлам стрелки приходят снизу, к нижним сверху
+        return "top center" if y > 0 else "bottom center"
     from_left, from_right = in_column[x - 1] > CROWDED, in_column[x + 1] > CROWDED
-    if in_column[x] > 2 or from_left == from_right:
+    if from_left == from_right:
         return "bottom center"
     return "bottom right" if from_left else "bottom left"
 
@@ -409,6 +412,8 @@ def _wrap(content: str, width: int = 58) -> str:
 def _fit(figure: go.Figure, view: View, *, above: float = 0.6) -> int:
     """Задаёт границы рисунка и возвращает высоту, при которой подписи не наезжают на узлы."""
     in_column = _columns(view)
+    if max(in_column.values()) > 2:  # у верхних узлов подпись сверху
+        above = max(above, 0.85)
     first, last = min(in_column), max(in_column)
     has_side_captions = (in_column[first] > 1 or in_column[last] > 1
                          or in_column[first + 1] > CROWDED or in_column[last - 1] > CROWDED)
@@ -417,7 +422,11 @@ def _fit(figure: go.Figure, view: View, *, above: float = 0.6) -> int:
     top, bottom = max(heights) + above, min(heights) - 0.75
     figure.update_xaxes(range=[first - side, last + side])
     figure.update_yaxes(range=[bottom, top])
-    return round((top - bottom) * (96 if max(in_column.values()) <= CROWDED else 50))
+    if max(in_column.values()) <= CROWDED:
+        row = 96
+    else:  # внутри рисунка подписи стоят между узлами, поэтому там нужно больше места
+        row = 64 if any(count > CROWDED for x, count in in_column.items() if first < x < last) else 50
+    return round((top - bottom) * row)
 
 
 def _finish(figure: go.Figure, height: int, controls: Scheme | None = None) -> None:

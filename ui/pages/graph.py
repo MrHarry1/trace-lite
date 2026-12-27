@@ -21,14 +21,15 @@ from ui.widgets import ask_for_file, mark_button, shortened, with_risk_colors
 WHOLE = "Вся сеть"
 
 
-def legend() -> str:
+def legend(*, has_widths: bool = True) -> str:
     """Что означают цвет, форма узла и толщина стрелки."""
     risks = ((HIGH, "высокий риск"), (MEDIUM, "средний"), (LOW, "низкий"))
-    shapes = (
+    shapes = [
         (15, 15, '<path d="M7.5 0 15 7.5 7.5 15 0 7.5Z"/>', "получил и отправил дальше"),
         (13, 13, '<path d="M0 0h13v13H0Z"/>', "собрал или получил в конце"),
-        (30, 10, '<path d="M0 3h19V0l11 5-11 5V7H0Z"/>', "чем толще стрелка, тем больше сумма"),
-    )
+    ]
+    if has_widths:
+        shapes.append((30, 10, '<path d="M0 3h19V0l11 5-11 5V7H0Z"/>', "чем толще стрелка, тем больше сумма"))
     items = [f'<i style="background:{style.FILL[level]}"></i>{name}' for level, name in risks]
     for width, height, path, name in shapes:
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
@@ -44,7 +45,7 @@ def draw(figure: go.Figure, *, is_big: bool = False) -> None:
         figure, theme=None, on_select="rerun", selection_mode="points", key=f"graph_{clicks}",
         config={"displayModeBar": is_big, "scrollZoom": is_big, "displaylogo": False,
                 "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toImage"]})
-    style.html(legend())
+    style.html(legend(has_widths=not is_big))  # на карте всей сети стрелки одинаковые
     style.note("Нажмите на узел, чтобы открыть этот счёт.")
     chosen = [point["customdata"] for point in event.selection.points if isinstance(point.get("customdata"), str)]
     if chosen:
@@ -76,6 +77,13 @@ def transfers_table(analysis: Analysis, transfers: Sequence[Transfer]) -> None:
             "Сумма, ₸": st.column_config.NumberColumn(format="localized"),
             "Главная причина": st.column_config.TextColumn(width="large"),
         })
+
+
+def case_buttons(schemes: Sequence[Scheme], place: str) -> None:
+    """Кнопки, которые открывают дела на графе."""
+    for scheme in schemes:
+        st.button(f"{scheme.name}, {text.day(scheme.started)}", key=f"{place}_{scheme.id}", width="stretch",
+                  icon=":material/account_tree:", on_click=state.show_case, args=(scheme.id,))
 
 
 # --- Дело ---------------------------------------------------------------------------------------
@@ -156,9 +164,7 @@ def account_card(analysis: Analysis, name: str) -> None:
     if role in roles.POSSIBLE_VICTIMS:
         st.info(VICTIM_NOTE)
     advice(account_advice(analysis, name))
-    for scheme in analysis.schemes_of(name)[:4]:
-        st.button(f"{scheme.name}, {text.day(scheme.started)}", key=f"case_of_{scheme.id}", width="stretch",
-                  icon=":material/account_tree:", on_click=state.show_case, args=(scheme.id,))
+    case_buttons(analysis.schemes_of(name)[:4], "account")
     mark_button(name, "счёт", found.score, found.reasons[0], is_wide=True)
     st.download_button("Скачать отчёт PDF", account_report(analysis, name), f"trace-lite-{name}.pdf",
                        "application/pdf", icon=":material/download:", on_click="ignore", width="stretch")
@@ -212,9 +218,7 @@ def network(file: state.Opened) -> None:
         if group:
             style.html(f"<p><b>{text.plural(len(group.accounts), 'счёт', 'счёта', 'счетов')}</b> связаны рискованными "
                        f"переводами на {text.money(group.amount)}. Эти дела стоит проверять вместе.</p>")
-            for scheme in group.schemes:
-                st.button(case_title(analysis, scheme), key=f"group_{scheme.id}", width="stretch",
-                          on_click=state.show_case, args=(scheme.id,))
+            case_buttons(group.schemes, "group")
         else:
             style.html(
                 f"<p>Красные стрелки: операции с оценкой 70 и выше. Они распадаются на "

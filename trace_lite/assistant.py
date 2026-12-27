@@ -20,7 +20,8 @@ from trace_lite.ledger import Transfer
 LABEL = "Черновик для аналитика"
 MODEL = "claude-opus-5-6"
 KEY_NAME = "ANTHROPIC_API_KEY"
-MAX_TRANSFERS = 8
+TRANSFERS_IN_TEMPLATE = 4
+TRANSFERS_FOR_MODEL = 8
 
 RULES = """Ты помогаешь аналитику банка разобрать счёт. Тебе дают признаки, которые посчитала программа.
 Напиши черновик на русском языке, простыми словами, четыре коротких абзаца:
@@ -43,11 +44,11 @@ def explain(analysis: Analysis, account: str) -> str:
         f"{account} получил оценку {found.score} из 100, роль в операциях: {role.lower()}. "
         f"Главная причина: {_sentence(found.reasons[0])}"
     ]
-    transfers = _important(analysis, account)
+    transfers = _riskiest(analysis, account, TRANSFERS_IN_TEMPLATE)
     if transfers:
         listed = "; ".join(
             f"{item.id} от {text.moment(item.time)} на {text.money(item.amount)} "
-            f"(оценка {analysis.transfers[item.id].score})" for item in transfers[:4])
+            f"(оценка {analysis.transfers[item.id].score})" for item in transfers)
         paragraphs.append(f"Посмотреть операции: {listed}.")
     advice = account_advice(analysis, account)
     if role in roles.POSSIBLE_VICTIMS:
@@ -117,17 +118,17 @@ def _facts(analysis: Analysis, account: str) -> dict[str, object]:
                 "сумма": text.money(item.amount),
                 "оценка": analysis.transfers[item.id].score,
             }
-            for item in _important(analysis, account)
+            for item in _riskiest(analysis, account, TRANSFERS_FOR_MODEL)
         ],
     }
 
 
-def _important(analysis: Analysis, account: str) -> list[Transfer]:
-    """Самые рискованные операции счёта в порядке времени."""
+def _riskiest(analysis: Analysis, account: str, count: int) -> list[Transfer]:
+    """Операции счёта с самыми высокими оценками, не больше count. Расставлены по времени."""
     items = [*analysis.ledger.outgoing.get(account, []), *analysis.ledger.incoming.get(account, [])]
     risky = [item for item in items if analysis.transfers[item.id].score]
     risky.sort(key=lambda item: -analysis.transfers[item.id].score)
-    return sorted(risky[:MAX_TRANSFERS], key=lambda item: item.time)
+    return sorted(risky[:count], key=lambda item: item.time)
 
 
 def _aliases(analysis: Analysis, account: str) -> dict[str, str]:

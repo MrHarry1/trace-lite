@@ -43,6 +43,16 @@ def test_template_names_operations_and_what_to_check(demo):
     assert "честное объяснение" in draft
 
 
+def test_template_never_misses_the_riskiest_operation(demo):
+    for account, found in demo.accounts.items():
+        if found.score < 70:
+            continue
+        mine = [*demo.ledger.outgoing.get(account, []), *demo.ledger.incoming.get(account, [])]
+        scores = {item.id: demo.transfers[item.id].score for item in mine}
+        draft = assistant.explain(demo, account)
+        assert any(name in draft for name, score in scores.items() if score == max(scores.values())), account
+
+
 def test_template_works_for_every_account(demo):
     for account in demo.accounts:
         draft = assistant.explain(demo, account).lower()

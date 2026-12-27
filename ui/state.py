@@ -1,0 +1,136 @@
+"""Состояние работы: открытый файл, выбранное дело или счёт и отметки аналитика."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from trace_lite import Analysis, CsvError, analyze, load_transactions
+from trace_lite.loading import Loaded
+from trace_lite.network import Group, View, network_view, risk_groups
+from trace_lite.quality import Quality, measure
+
+DEMO = Path(__file__).resolve().parent.parent / "data" / "transactions.csv"
+
+
+@dataclass(frozen=True)
+class Opened:
+    """Открытый файл и результат его анализа."""
+
+    name: str
+    content: bytes
+    loaded: Loaded
+    analysis: Analysis
+
+    def network(self) -> tuple[list[Group], View]:
+        """Группы риска и вся сеть. Считаются один раз, когда понадобятся."""
+        return _network(self.content)
+
+
+@dataclass(frozen=True)
+class Mark:
+    """Отметка «проверить», которую поставил аналитик."""
+
+    kind: str  # дело, счёт или операция
+    score: int
+    reason: str
+    time: datetime
+
+
+@st.cache_resource(max_entries=4, show_spinner="Проверяю файл и ищу связи между операциями")
+def _process(content: bytes) -> tuple[Loaded, Analysis]:
+    loaded = load_transactions(content)
+    return loaded, analyze(loaded.transactions)
+
+
+@st.cache_resource(max_entries=4, show_spinner="Раскладываю сеть")
+def _network(content: bytes) -> tuple[list[Group], View]:
+    _, analysis = _process(content)
+    return risk_groups(analysis), network_view(analysis)
+
+
+@st.cache_resource(show_spinner="Проверяю систему на 20 выдуманных месяцах, это займёт несколько секунд")
+def quality() -> Quality:
+    """Точность и полнота на своих размеченных данных."""
+    return measure()
+
+
+def open_file(name: str, content: bytes) -> None:
+    """Запоминает файл. Если он не читается, запоминает причину."""
+    for key in ("file", "error", "case", "account", "group", "marks", "drafts", "cases_shown"):
+        st.session_state.pop(key, None)
+    try:
+        _process(content)
+    except CsvError as error:
+        st.session_state["error"] = f"{name}: {error}"
+    else:
+        st.session_state["file"] = (name, content)
+
+
+def open_demo() -> None:
+    """Открывает демо-файл организаторов."""
+    open_file(DEMO.name, DEMO.read_bytes())
+
+
+def opened() -> Opened | None:
+    """Текущий файл или None, если его ещё не загрузили."""
+    if "file" not in st.session_state:
+        return None
+    name, content = st.session_state["file"]
+    return Opened(name, content, *_process(content))
+
+
+def opened_or_demo() -> Opened:
+    """Текущий файл, а если его нет, то демо-файл: странице «Метод» нужны живые примеры."""
+    content = DEMO.read_bytes()
+    return opened() or Opened(DEMO.name, content, *_process(content))
+
+
+def keep(name: str, options: Sequence[str]) -> dict[str, object]:
+    """Настройки виджета, выбор в котором не теряется при переходе между страницами."""
+    if st.session_state.get(name) not in options:
+        st.session_state[name] = options[0]
+    st.session_state[f"{name}_widget"] = st.session_state[name]
+    return {"key": f"{name}_widget", "on_change": _remember, "args": (name,)}
+
+
+def _remember(name: str) -> None:
+    value = st.session_state[f"{name}_widget"]
+    if value is not None:
+        st.session_state[name] = value
+
+
+def marks() -> dict[str, Mark]:
+    """Отметки аналитика: номер дела, счёта или операции и сама отметка."""
+    return st.session_state.setdefault("marks", {})
+
+
+def toggle_mark(item: str, kind: str, score: int, reason: str) -> None:
+    """Ставит отметку или снимает её."""
+    if marks().pop(item, None) is None:
+        marks()[item] = Mark(kind, score, reason, datetime.now().replace(microsecond=0))
+
+
+def marks_table() -> pd.DataFrame:
+    """Журнал отметок для показа и выгрузки."""
+    return pd.DataFrame(
+        [(item, mark.kind, mark.score, mark.reason, mark.time) for item, mark in marks().items()],
+        columns=["номер", "что", "оценка", "почему", "отмечено"],
+    )
+
+
+def show_case(case_id: str) -> None:
+    """Выбирает дело, которое откроет страница «Граф»."""
+    st.session_state["graph_mode"] = "Дело"
+    st.session_state["case"] = case_id
+
+
+def show_account(account: str) -> None:
+    """Выбирает счёт, который откроет страница «Граф»."""
+    st.session_state["graph_mode"] = "Счёт"
+    st.session_state["account"] = account

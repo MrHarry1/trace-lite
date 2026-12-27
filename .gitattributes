@@ -1,0 +1,6 @@
+# Одинаковые переводы строк на всех компьютерах: иначе results.csv на Windows изменится сам собой
+* text=auto eol=lf
+*.ttf binary
+*.woff2 binary
+*.pdf binary
+*.png binary

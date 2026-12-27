@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 32" width="196" height="32" role="img" aria-label="TRACE Lite">
+  <g fill="none" stroke="#3FC1D4" stroke-width="2.5">
+    <path d="M7 23 19 9M19 9l12 14M31 23 43 9"/>
+  </g>
+  <g fill="#10242D" stroke="#3FC1D4" stroke-width="2.5">
+    <circle cx="7" cy="23" r="4"/><circle cx="19" cy="9" r="4"/><circle cx="31" cy="23" r="4"/>
+  </g>
+  <circle cx="43" cy="9" r="5" fill="#FF6A5E"/>
+  <text x="60" y="23" font-family="Golos Text, Segoe UI, Arial, sans-serif" font-size="20" font-weight="700" fill="#FFFFFF">TRACE Lite</text>
+</svg>

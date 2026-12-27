@@ -1,0 +1,34 @@
+[server]
+enableStaticServing = true
+maxUploadSize = 50
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#00788C"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EFF4F6"
+textColor = "#10242D"
+linkColor = "#00788C"
+borderColor = "#D3DEE2"
+baseRadius = "6px"
+baseFontSize = 16
+font = "Golos Text, Segoe UI, sans-serif"
+headingFont = "Golos Text, Segoe UI, sans-serif"
+headingFontSizes = ["2rem", "1.375rem", "1.125rem"]
+headingFontWeights = [650, 620, 620]
+dataframeHeaderBackgroundColor = "#EFF4F6"
+redColor = "#D6372F"
+orangeColor = "#F0A31C"
+grayColor = "#93A5AD"
+
+[[theme.fontFaces]]
+family = "Golos Text"
+url = "app/static/fonts/GolosText.woff2"
+style = "normal"
+weight = "400 900"

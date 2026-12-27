@@ -1,0 +1,95 @@
+"""Человеческие формулировки: суммы, время, склонения."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+NBSP = "\u00a0"
+
+MONTHS = (
+    "января", "февраля", "марта", "апреля", "мая", "июня",
+    "июля", "августа", "сентября", "октября", "ноября", "декабря",
+)
+
+
+def plural(number: int, one: str, few: str, many: str) -> str:
+    """Число со словом в нужной форме: 1 перевод, 2 перевода, 5 переводов."""
+    tail, last = abs(number) % 100, abs(number) % 10
+    if 10 < tail < 20 or last == 0 or last > 4:
+        word = many
+    elif last == 1:
+        word = one
+    else:
+        word = few
+    return f"{number}{NBSP}{word}"
+
+
+def number(value: float) -> str:
+    """Целое число с пробелами между разрядами: 752 000."""
+    return f"{value:,.0f}".replace(",", NBSP)
+
+
+def money(value: float) -> str:
+    """Сумма в тенге: 752 000 ₸."""
+    return f"{number(value)}{NBSP}₸"
+
+
+def money_short(value: float) -> str:
+    """Короткая сумма для крупных показателей и подписей: 52,6 млн ₸."""
+    for limit, unit in ((1e9, "млрд"), (1e6, "млн")):
+        if value >= limit:
+            return f"{value / limit:.1f}".replace(".", ",") + f"{NBSP}{unit}{NBSP}₸"
+    return money(value)
+
+
+def times(ratio: float) -> str:
+    """Во сколько раз: в 2,4 раза, в 35 раз. От десяти показываем целое число."""
+    rounded = round(ratio, 1)
+    if rounded < 10 and rounded != int(rounded):
+        return f"в{NBSP}{rounded}{NBSP}раза".replace(".", ",")
+    whole = round(ratio)
+    is_few = whole % 10 in (2, 3, 4) and whole % 100 not in (12, 13, 14)
+    return f"в{NBSP}{number(whole)}{NBSP}{'раза' if is_few else 'раз'}"
+
+
+def percent(share: float) -> str:
+    """Доля в процентах: целые, а мелкие доли с одним знаком."""
+    value = share * 100
+    shown = f"{value:.0f}" if value >= 10 or abs(value - round(value)) < 0.05 else f"{value:.1f}"
+    return shown.replace(".", ",") + "%"
+
+
+def duration(delta: timedelta) -> str:
+    """Длительность словами: 25 мин, 1 ч 18 мин, 2 дн 3 ч."""
+    minutes = round(delta.total_seconds() / 60)
+    if minutes < 1:
+        return f"меньше{NBSP}минуты"
+    if minutes < 60:
+        return f"{minutes}{NBSP}мин"
+    hours, rest = divmod(minutes, 60)
+    if hours < 48:
+        return f"{hours}{NBSP}ч" + (f"{NBSP}{rest}{NBSP}мин" if rest else "")
+    days, hours = divmod(hours, 24)
+    return f"{days}{NBSP}дн" + (f"{NBSP}{hours}{NBSP}ч" if hours else "")
+
+
+def after(delta: timedelta) -> str:
+    """Через сколько: «через 25 мин», «меньше чем через минуту»."""
+    if delta.total_seconds() < 60:
+        return f"меньше чем через{NBSP}минуту"
+    return f"через{NBSP}{duration(delta)}"
+
+
+def clock(moment: datetime) -> str:
+    """Время: 03:12."""
+    return f"{moment:%H:%M}"
+
+
+def day(moment: datetime) -> str:
+    """Дата: 15 ноября."""
+    return f"{moment.day}{NBSP}{MONTHS[moment.month - 1]}"
+
+
+def moment(value: datetime) -> str:
+    """Дата и время: 15 ноября, 14:12."""
+    return f"{day(value)}, {clock(value)}"

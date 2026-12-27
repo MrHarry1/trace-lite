@@ -1,0 +1,159 @@
+"""Цвета, оформление и маленькие блоки HTML, из которых собраны страницы.
+
+Цвет в интерфейсе означает только риск: серый низкий, янтарный средний, красный высокий.
+Бирюзовый показывает, на что можно нажать.
+"""
+
+from __future__ import annotations
+
+from base64 import b64encode
+from collections.abc import Iterable
+from html import escape
+
+import streamlit as st
+
+from trace_lite.config import HIGH, LOW, MEDIUM
+from trace_lite.scoring import Assessment
+
+INK = "#10242D"
+MUTED = "#566A73"
+LINE = "#D3DEE2"
+PANEL = "#EFF4F6"
+PAPER = "#FFFFFF"
+ACCENT = "#00788C"
+
+FILL = {HIGH: "#D6372F", MEDIUM: "#F0A31C", LOW: "#93A5AD"}
+TEXT = {HIGH: "#B0231C", MEDIUM: "#875000", LOW: MUTED}
+TINT = {HIGH: "#FCECEA", MEDIUM: "#FEF4E0", LOW: PANEL}
+
+DISCLAIMER = "Подсказка для аналитика, не автоматическое обвинение"
+
+CSS = f"""
+<style>
+[data-testid="stHeader"] {{ background: {INK}; }}
+[data-testid="stHeader"] a, [data-testid="stHeader"] a span, [data-testid="stHeader"] button {{ color: #C9D8DD; }}
+[data-testid="stHeader"] a[aria-current="page"], [data-testid="stHeader"] a[aria-current="page"] span {{
+  color: #FFFFFF; font-weight: 600; }}
+[data-testid="stHeader"] a:hover {{ background: #1D3A46; }}
+[data-testid="stHeader"] a[aria-current="page"] {{ background: #25505F; }}
+[data-testid="stMainBlockContainer"] {{ max-width: 1320px; padding-top: 5.25rem; padding-bottom: 3rem; }}
+h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
+.t-note {{ color: {MUTED}; font-size: 0.875rem; line-height: 1.45; max-width: 75ch; margin: 0; }}
+.t-lead {{ font-size: 1.0625rem; line-height: 1.55; max-width: 84ch; margin: 0; text-wrap: pretty; }}
+.t-num {{ font-variant-numeric: tabular-nums; }}
+.stHtml .t-facts, .stHtml .t-reasons, .stHtml .t-case dl {{ padding: 0; }}  /* иначе Streamlit сдвигает списки вправо */
+
+.t-facts {{ display: flex; flex-wrap: wrap; gap: 0.75rem 2.75rem; margin: 0; }}
+.t-facts div {{ min-width: 0; }}
+.t-facts dt {{ color: {MUTED}; font-size: 0.875rem; }}
+.t-facts dd {{ margin: 0; font-size: 1.5rem; font-weight: 620; line-height: 1.3; }}
+
+.t-level {{ display: inline-flex; align-items: baseline; gap: 0.4rem; white-space: nowrap; font-weight: 600; }}
+.t-level b {{ font-size: 2.5rem; line-height: 1; font-weight: 680; font-variant-numeric: tabular-nums; }}
+.t-level.small b {{ font-size: 1.75rem; }}
+
+.t-bar {{ display: flex; gap: 2px; height: 14px; margin: 0.25rem 0 0.6rem; }}
+.t-bar span {{ min-width: 4px; }}
+.t-bar span:first-child {{ border-radius: 4px 0 0 4px; }}
+.t-bar span:last-child {{ border-radius: 0 4px 4px 0; }}
+.t-key {{ display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem; font-size: 0.9375rem; }}
+.t-key span {{ display: inline-flex; align-items: center; gap: 0.45rem; }}
+.t-key i {{ width: 12px; height: 12px; border-radius: 50%; flex: none; }}
+.t-key img {{ flex: none; }}
+
+.t-reasons {{ margin: 0; list-style: none; display: grid; gap: 0.6rem; }}
+.t-reasons li {{ display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.75rem; align-items: baseline; line-height: 1.45;
+  margin: 0; }}
+.t-reasons b {{ font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }}
+.t-reasons small {{ display: block; color: {MUTED}; font-size: 0.875rem; }}
+
+.t-case {{ display: grid; grid-template-columns: 4.25rem 7.5rem minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; align-items: center; }}
+.t-case > b {{ font-size: 2rem; line-height: 1; font-weight: 680; font-variant-numeric: tabular-nums; }}
+.t-case > b small {{ display: block; font-size: 0.8125rem; font-weight: 500; margin-top: 0.25rem; }}
+.t-case h3 {{ font-size: 1.0625rem; font-weight: 620; margin: 0 0 0.2rem; padding: 0; }}
+.t-case p {{ margin: 0; line-height: 1.45; font-size: 0.9375rem; max-width: 78ch; }}
+.t-case dl {{ margin: 0; text-align: right; font-variant-numeric: tabular-nums; }}
+.t-case dt {{ font-weight: 620; font-size: 1.0625rem; white-space: nowrap; }}
+.t-case dd {{ margin: 0; color: {MUTED}; font-size: 0.875rem; white-space: nowrap; }}
+@media (max-width: 760px) {{
+  .t-case {{ grid-template-columns: 3.5rem 1fr; }}
+  .t-case .t-mini {{ display: none; }}
+  .t-case dl {{ grid-column: 2; text-align: left; }}
+}}
+
+.t-draft {{ border: 1px solid {LINE}; border-radius: 6px; padding: 0.9rem 1rem; background: {PANEL}; }}
+.t-draft strong {{ display: block; font-size: 0.875rem; color: {MUTED}; font-weight: 600; margin-bottom: 0.4rem; }}
+.t-draft p {{ margin: 0 0 0.5rem; line-height: 1.5; }}
+.t-draft p:last-child {{ margin-bottom: 0; }}
+
+/* Подписи поля загрузки в Streamlit только английские, поэтому заменяем их здесь. */
+[data-testid="stFileUploaderDropzone"] button p {{ font-size: 0; }}
+[data-testid="stFileUploaderDropzone"] button p::after {{ content: "Выбрать файл"; font-size: 1rem; }}
+[data-testid="stFileUploaderDropzoneInstructions"] span {{ font-size: 0; }}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after {{
+  content: "или перетащите его сюда. CSV до 50 МБ"; font-size: 0.875rem; }}
+
+.t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED}; font-size: 0.875rem; }}
+</style>
+"""
+
+
+def html(content: str) -> None:
+    """Показывает готовый HTML."""
+    st.html(content)
+
+
+def picture(svg: str, width: int, height: int, css_class: str = "") -> str:
+    """Рисунок SVG в виде картинки: сам тег svg Streamlit из HTML вырезает."""
+    code = b64encode(svg.encode()).decode()
+    return f'<img class="{css_class}" src="data:image/svg+xml;base64,{code}" width="{width}" height="{height}" alt="">'
+
+
+def note(content: str) -> None:
+    """Пояснение мелким текстом."""
+    html(f'<p class="t-note">{escape(content)}</p>')
+
+
+def lead(content: str) -> None:
+    """Вводная фраза под заголовком."""
+    html(f'<p class="t-lead">{escape(content)}</p>')
+
+
+def facts(pairs: Iterable[tuple[str, str]]) -> None:
+    """Ряд показателей: подпись и число."""
+    items = "".join(f"<div><dt>{escape(name)}</dt><dd>{escape(value)}</dd></div>" for name, value in pairs)
+    html(f'<dl class="t-facts">{items}</dl>')
+
+
+def score(assessment: Assessment, *, small: bool = False) -> str:
+    """Крупная оценка и её уровень."""
+    kind = "t-level small" if small else "t-level"
+    return (f'<span class="{kind}" style="color:{TEXT[assessment.level]}">'
+            f"<b>{assessment.score}</b> из 100, {assessment.level.lower()} риск</span>")
+
+
+def reasons(assessment: Assessment) -> str:
+    """Причины оценки. Слева баллы: вместе они дают скор."""
+    rows = [
+        f"<li><b>{f'+{points}' if points else '&lt; 1'}</b>"
+        f"<span>{escape(signal.text)}<small>{escape(signal.name)}</small></span></li>"
+        for signal, points in assessment.contributions()
+    ]
+    if not rows:
+        rows = [f"<li><b>0</b><span>{escape(reason)}</span></li>" for reason in assessment.reasons]
+    return f'<ul class="t-reasons">{"".join(rows)}</ul>'
+
+
+def levels_bar(counts: dict[str, int]) -> str:
+    """Полоса: сколько операций в каждом уровне риска."""
+    ranges = {HIGH: "высокий риск, 70–100", MEDIUM: "средний, 40–69", LOW: "низкий, 0–39"}
+    bar = "".join(f'<span style="flex:{count} 0 0;background:{FILL[level]}"></span>'
+                  for level, count in counts.items() if count)
+    key = "".join(f'<span><i style="background:{FILL[level]}"></i><b class="t-num">{count}</b> {ranges[level]}</span>'
+                  for level, count in counts.items())
+    return f'<div class="t-bar">{bar}</div><div class="t-key">{key}</div>'
+
+
+def footer() -> None:
+    """Одинаковая подпись внизу каждой страницы."""
+    html(f'<div class="t-foot">{DISCLAIMER}. Решение всегда принимает человек.</div>')

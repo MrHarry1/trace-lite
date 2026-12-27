@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# Настройки редакторов и системы
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Ключи: только на своём компьютере, в репозиторий не попадают
+.env
+.streamlit/secrets.toml

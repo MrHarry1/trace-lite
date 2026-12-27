@@ -1,0 +1,228 @@
+"""Страница «Метод»: из чего складывается оценка, насколько она точна и где ошибается."""
+
+from collections import Counter
+from collections.abc import Sequence
+
+import pandas as pd
+import streamlit as st
+
+from trace_lite import codes, text
+from trace_lite.analysis import Analysis
+from trace_lite.config import DEFAULT, LEVEL_HIGH
+from trace_lite.scoring import Assessment
+from ui import charts, state, style
+
+LIMITS, WEIGHTS = DEFAULT.thresholds, DEFAULT.weights
+
+
+def percent(share: float) -> str:
+    return text.percent(share)
+
+
+def weight(values: float | Sequence[float]) -> str:
+    """Вес признака или его границы: 0,75–0,85."""
+    values = values if isinstance(values, Sequence) else (values,)
+    ends = dict.fromkeys((min(values), max(values)))
+    return "–".join(f"{value:.2f}".replace(".", ",") for value in ends)
+
+
+# --- Формула ------------------------------------------------------------------------------------
+
+
+def formula(analysis: Analysis) -> None:
+    """Как веса превращаются в оценку, на примере самой рискованной операции."""
+    item_id, found = max(
+        analysis.transfers.items(), key=lambda pair: (len(pair[1].signals) > 1, pair[1].score))
+    item = analysis.ledger.by_id[item_id]
+    style.lead("У каждого признака есть вес. Он показывает, какую долю оставшегося пути до 100 проходит признак. "
+               "Один сильный признак сразу даёт высокий риск, а несколько слабых до него не доходят.")
+    if not found.signals:
+        return
+    st.table(steps(found).style.hide(axis="index"))
+    style.note(f"Пример из открытого файла: операция {item_id}, {text.money(item.amount)}. "
+               f"После округления получилось {found.score}.")
+
+
+def steps(found: Assessment) -> pd.DataFrame:
+    """Путь от 0 до оценки по шагам."""
+    rows, score = [], 0.0
+    for signal in found.signals:
+        added = (100 - score) * signal.weight
+        rows.append((signal.name, weight(signal.weight), decimal(100 - score), f"+{decimal(added)}",
+                     decimal(score + added)))
+        score += added
+    return pd.DataFrame(rows, columns=["Признак", "Вес", "Оставалось до 100", "Прибавил", "Стало"])
+
+
+def decimal(value: float) -> str:
+    return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+# --- Признаки -----------------------------------------------------------------------------------
+
+
+def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
+    """Код признака, условие словами и вес. Числа берутся из настроек, по которым считается оценка."""
+    large = text.money(analysis.ledger.median_amount * LIMITS.large_vs_median)
+    near = percent(LIMITS.near_limit_share)
+    steps_up = ", ".join(f"{step:.0f}" for step in LIMITS.amount_steps)
+    return [
+        (codes.CHAIN, f"Счёт получил от {large} и за {LIMITS.transit_minutes} минут отправил дальше не меньше "
+                      f"{percent(LIMITS.transit_keep)}", weight(WEIGHTS.chain)),
+        (codes.SPLIT_MERGE, "Сумму разделили на части, и части сошлись на одном счёте", weight(WEIGHTS.split_merge)),
+        (codes.RING, f"Деньги обошли от 3 до {LIMITS.ring_max_steps} счетов и вернулись отправителю, на каждом шаге "
+                     f"сохранилось не меньше {percent(LIMITS.ring_keep)}", weight(WEIGHTS.ring)),
+        (codes.FAN_IN, f"От {LIMITS.fan_in_senders} отправителей за {LIMITS.fan_in_hours} часов, и за сутки ушло "
+                       f"больше {percent(LIMITS.cash_out_share)} собранного", weight(WEIGHTS.fan_in)),
+        (codes.STRUCTURING, f"От {LIMITS.series_min} переводов за сутки, каждый до {near} ниже круглого порога",
+         weight(WEIGHTS.structuring)),
+        (codes.NIGHT_BURST, f"Ночью подряд от {LIMITS.night_burst_min} получателей, пауза до "
+                            f"{LIMITS.burst_gap_minutes} минут", weight(WEIGHTS.night_burst)),
+        (codes.AMOUNT, f"Сумма в {steps_up} раз выше обычной для счёта. Если это покупка в магазине, вес "
+                       f"{weight(WEIGHTS.amount_to_merchant)}", weight(WEIGHTS.amount)),
+        (codes.TWO_CITIES, f"Между двумя платежами пришлось бы двигаться быстрее {LIMITS.max_speed_kmh:.0f} км/ч. "
+                           "Без других признаков выше 69 не поднимает", weight((WEIGHTS.two_cities_online, WEIGHTS.two_cities))),
+        (codes.DAY_BURST, f"Днём подряд от {LIMITS.day_burst_min} получателей", weight(WEIGHTS.day_burst)),
+        (codes.COLLECTION, "Много отправителей, но деньги остались на счёте",
+         weight((WEIGHTS.collection_equal, WEIGHTS.collection_waiting))),
+        (codes.NEW_ACCOUNT, f"Счёту до {LIMITS.new_account_days} дней, а сумма от {large}. Без других признаков "
+                            "выше 69 не поднимает", weight(WEIGHTS.new_account)),
+        (codes.NEW_RECIPIENT, f"Первый перевод получателю, и сумма сразу от {LIMITS.amount_steps[1]:.0f} обычных",
+         weight(WEIGHTS.new_recipient)),
+        (codes.NIGHT, f"Операция до {LIMITS.night_end} утра", weight(WEIGHTS.night)),
+        (codes.NEAR_LIMIT, f"Одна сумма до {near} ниже круглого порога", weight(WEIGHTS.near_limit)),
+    ]
+
+
+def features(analysis: Analysis) -> None:
+    """Все признаки, их условия, веса и сколько раз они сработали."""
+    fired = Counter(signal.code for found in analysis.transfers.values() for signal in found.signals)
+    st.subheader("Какие признаки мы ищем")
+    st.table(pd.DataFrame([
+        (codes.NAMES[code], condition, value, "наша" if code in codes.OWN_IDEAS else "", fired[code])
+        for code, condition, value in rules(analysis)
+    ], columns=["Признак", "Когда срабатывает", "Вес", "Чья идея", "Операций"]).set_index("Признак"))
+    style.note(f"Признака с весом от {weight(LEVEL_HIGH / 100)} достаточно для высокого риска. "
+               "Все пороги и веса лежат в одном файле trace_lite/config.py.")
+
+
+# --- Собственные идеи ---------------------------------------------------------------------------
+
+IDEAS = {
+    codes.RING: (
+        "Сумма обошла несколько счетов и вернулась к отправителю. Платить за товар таким путём незачем, "
+        "а вот создать видимость оборота или запутать след можно.",
+        "Простые правила видят отдельные крупные переводы. Они не замечают, что деньги вернулись: паузы здесь "
+        "длиннее часа, счета старые, время дневное."),
+    codes.SPLIT_MERGE: (
+        "Сумму раздробили, провели через разные счета и снова собрали на одном. Честному переводу такой путь "
+        "не нужен: он прячет размер суммы.",
+        "Правило «получил и сразу отправил дальше» ждёт на выходе одну большую сумму, а здесь их несколько."),
+    codes.TWO_CITIES: (
+        "Одним счётом заплатили в двух городах, между которыми за это время не долететь. Значит, платит кто-то "
+        "ещё: например, копией карты.",
+        "Суммы небольшие, время дневное, поэтому другие правила молчат. Сам город ничего не значит, важна скорость."),
+}
+
+
+def ideas(analysis: Analysis) -> None:
+    """Три собственных признака: почему это подозрительно и что они нашли в файле."""
+    st.subheader("Три признака, которые мы придумали сами")
+    for column, (code, (why, blind)) in zip(st.columns(3, gap="large"), IDEAS.items()):
+        found = [scheme for scheme in analysis.schemes if scheme.kind == code]
+        with column:
+            st.markdown(f"**{codes.NAMES[code]}**")
+            style.html(f"<p>{why}</p><p>{blind}</p>")
+            if not found:
+                style.note("В открытом файле таких операций нет.")
+                continue
+            style.note("Нашлось в файле: " + "; ".join(
+                ", ".join(item.id for item in scheme.transfers) for scheme in found[:4]) + ".")
+            if st.button("Показать на графе", key=f"idea_{code}", icon=":material/account_tree:"):
+                state.show_case(found[0].id)
+                st.switch_page("ui/pages/graph.py")
+
+
+# --- Пороги -------------------------------------------------------------------------------------
+
+
+def borders() -> None:
+    """Почему границы стоят именно здесь: что показал демо-файл."""
+    st.subheader("Почему границы стоят именно здесь")
+    style.lead("Мы измерили, как ведут себя обычные счета демо-файла, и поставили каждую границу "
+               "в пустом промежутке между обычным и необычным.")
+    st.table(pd.DataFrame([
+        ("Во сколько раз сумма выше обычной для счёта", "до 6,8", "от 12,7", f"{LIMITS.amount_steps[3]:.0f}"),
+        ("Сколько человек платят счёту за двое суток", "до 3", "11", str(LIMITS.fan_in_senders)),
+        ("Сколько минут посредник держит деньги", "так не делают", "до 37", str(LIMITS.transit_minutes)),
+        ("Сколько посредник оставляет себе", "так не делают", "до 6%", percent(1 - LIMITS.transit_keep)),
+        ("Насколько суммы в серии ниже круглого порога", "серий нет", "0,1–1,4%", percent(LIMITS.near_limit_share)),
+        ("Пауза между ночными переводами", "серий нет", "до 5 минут", f"{LIMITS.burst_gap_minutes} минут"),
+    ], columns=["Что измерили", "Обычные счета", "Найденные схемы", "Наша граница"]).set_index("Что измерили"))
+    style.note("Потом мы сдвинули 18 порогов по одному, всего 53 раза. Список из 102 операций изменился 4 раза и терял "
+               "не больше 3 операций. Повторить проверку: python -m research.thresholds")
+
+
+# --- Качество -----------------------------------------------------------------------------------
+
+
+def quality() -> None:
+    """Точность и полнота на своих данных с известными ответами."""
+    measured = state.quality()
+    st.subheader("Насколько системе можно верить")
+    style.lead("Ответы к демо-файлу есть только у жюри, поэтому точность на нём мы не знаем. Мы придумали 20 месяцев "
+               "операций, в которых заранее известно, где схема, а где честный перевод, и не трогали их, "
+               "пока подбирали пороги.")
+    style.facts([
+        ("Из 100 тревог верны", decimal(100 * measured.precision)),
+        ("Из 100 подозрительных найдено", decimal(100 * measured.recall)),
+        ("Операций проверено", text.number(measured.operations)),
+        ("Из них подозрительных", text.number(measured.suspicious)),
+        ("Ложных тревог", text.number(measured.wrong)),
+    ])
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown("**Какую долю операций каждой схемы система нашла**")
+        st.plotly_chart(charts.quality_figure(measured.by_kind), theme=None, key="quality",
+                        config={"displayModeBar": False})
+    with right:
+        st.markdown("**Кого система подозревала зря**")
+        st.table(measured.false_alarms.set_axis(["Что было на самом деле", "Тревог"], axis="columns")
+                 .set_index("Что было на самом деле"))
+
+
+# --- Ограничения и этика ------------------------------------------------------------------------
+
+
+def boundaries() -> None:
+    """Где система ошибается и чего она намеренно не делает."""
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("Где система ошибается")
+        st.markdown(
+            "- **Аренда.** Родители прислали студенту 120 000 ₸, через 40 минут он заплатил хозяину. "
+            "Для системы это цепочка с посредником.\n"
+            "- **Машина.** Человек купил её у частного лица. Сумма в сотни раз выше обычной, и по одному "
+            "переводу честную покупку от обмана не отличить.\n"
+            "- **Медленный сбор.** Если деньги вывели позже чем через сутки, оценка останется средней. "
+            f"Сбор меньше чем с {LIMITS.fan_in_senders} человек система не заметит.\n"
+            "- **Обычная сумма в другом городе** останется в среднем риске: одной скорости мало, "
+            "чтобы подозревать человека.")
+    with right:
+        st.subheader("Чего система не делает")
+        st.markdown(
+            "- Не блокирует счета и не называет людей виновными. Аналитик может только отметить дело для проверки.\n"
+            "- Не судит по городу, каналу и возрасту счёта: без признаков поведения они не поднимают оценку выше 69.\n"
+            "- Не ставит высокий риск тем, кто мог пострадать, только за участие в схеме: их стоит предупредить.\n"
+            "- Не работает с именами и картами, только с условными номерами счетов. В нейросеть уходят "
+            "одни признаки, и даже эти номера заменены.")
+
+
+file = state.opened_or_demo()
+st.title("Как считается оценка")
+formula(file.analysis)
+features(file.analysis)
+ideas(file.analysis)
+borders()
+quality()
+boundaries()

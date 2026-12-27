@@ -1,4 +1,5 @@
 [server]
+address = "localhost"  # программа видна только на этом компьютере, в сети её нет
 enableStaticServing = true
 showEmailPrompt = false
 maxUploadSize = 50

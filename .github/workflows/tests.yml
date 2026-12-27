@@ -26,3 +26,8 @@ jobs:
         run: |
           python -m trace_lite
           git diff --exit-code results.csv
+      - name: Приложение запускается
+        shell: bash
+        run: |
+          python -m streamlit run app.py --server.headless true &
+          curl --silent --show-error --fail --retry 30 --retry-delay 1 --retry-connrefused http://localhost:8501/_stcore/health

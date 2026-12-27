@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from html import escape
+
 import pandas as pd
 import streamlit as st
 from pandas.io.formats.style import Styler
+from streamlit.elements.arrow import DataframeState
 
 from trace_lite import text
+from trace_lite.analysis import Analysis
 from trace_lite.config import level_of
 from ui import state, style
 
@@ -45,3 +49,18 @@ def with_risk_colors(table: pd.DataFrame, column: str) -> Styler:
         level = level_of(score)
         return f"background-color: {style.TINT[level]}; color: {style.TEXT[level]}; font-weight: 600"
     return table.style.map(color, subset=[column])
+
+
+def clicked_row(event: DataframeState, table: pd.DataFrame) -> pd.Series:
+    """Строка таблицы, на которую нажали. Пока не нажали или строку убрал фильтр, это первая строка."""
+    cells = event.selection.cells
+    return table.iloc[cells[0][0] if cells and cells[0][0] < len(table) else 0]
+
+
+def account_summary(analysis: Analysis, name: str) -> None:
+    """Оценка счёта, его роль и сколько денег через него прошло."""
+    received = sum(item.amount for item in analysis.ledger.incoming.get(name, []))
+    sent = sum(item.amount for item in analysis.ledger.outgoing.get(name, []))
+    style.html(style.score(analysis.accounts[name]))
+    style.html(f"<p><b>{escape(analysis.roles[name])}</b><br>Получил {text.money(received)}<br>"
+               f"Отправил {text.money(sent)}</p>")

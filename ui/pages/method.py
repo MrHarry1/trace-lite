@@ -78,7 +78,9 @@ def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
          weight(WEIGHTS.structuring)),
         (codes.NIGHT_BURST, f"Ночью подряд от {LIMITS.night_burst_min} получателей, пауза до "
                             f"{LIMITS.burst_gap_minutes} минут", weight(WEIGHTS.night_burst)),
-        (codes.AMOUNT, f"Сумма в {steps_up} раз выше обычной для счёта. Если это покупка в магазине, вес "
+        (codes.AMOUNT, f"Сумма в {steps_up} раз выше обычной для счёта. Обычная сумма: медиана остальных операций "
+                       "отправителя без операций того же дела, а если их меньше "
+                       f"{LIMITS.own_history_min}, медиана файла. Для покупки в магазине вес "
                        f"{weight(WEIGHTS.amount_to_merchant)}", weight(WEIGHTS.amount)),
         (codes.TWO_CITIES, f"Между двумя платежами пришлось бы двигаться быстрее {LIMITS.max_speed_kmh:.0f} км/ч. "
                            "Без других признаков выше 69 не поднимает",

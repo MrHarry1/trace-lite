@@ -16,7 +16,7 @@ from trace_lite.network import Group, account_view, group_view, scheme_view
 from trace_lite.report import account_report, scheme_report
 from trace_lite.schemes.base import Scheme
 from ui import network_figures, state, style
-from ui.widgets import ask_for_file, mark_button, shortened, with_risk_colors
+from ui.widgets import account_summary, ask_for_file, mark_button, shortened, with_risk_colors
 
 WHOLE = "Вся сеть"
 
@@ -156,11 +156,7 @@ def account_title(analysis: Analysis, name: str) -> str:
 def account_card(analysis: Analysis, name: str) -> None:
     """Главное о счёте и действия с ним."""
     found, role = analysis.accounts[name], analysis.roles[name]
-    style.html(style.score(found))
-    received = sum(item.amount for item in analysis.ledger.incoming.get(name, []))
-    sent = sum(item.amount for item in analysis.ledger.outgoing.get(name, []))
-    style.html(f"<p><b>{escape(name)}</b>, {role.lower()}<br>Получил {text.money(received)}<br>"
-               f"Отправил {text.money(sent)}</p>")
+    account_summary(analysis, name)
     if role in roles.POSSIBLE_VICTIMS:
         st.info(VICTIM_NOTE)
     advice(account_advice(analysis, name))

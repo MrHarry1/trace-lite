@@ -14,9 +14,10 @@ from trace_lite.results import results_csv
 from trace_lite.schemes.base import Scheme
 from ui import charts, state, style
 from ui.miniature import miniature
-from ui.widgets import ask_for_file, mark_button, shortened, with_risk_colors
+from ui.widgets import account_summary, ask_for_file, clicked_row, mark_button, shortened, with_risk_colors
 
 FIRST_CASES = 8
+NOTHING_FOUND = "Ничего не нашлось. Уберите фильтр или измените запрос."
 
 
 def header(analysis: Analysis) -> None:
@@ -85,14 +86,15 @@ def operations(analysis: Analysis) -> None:
     table = analysis.transactions.sort_values(["risk_score", "amount"], ascending=False)
     table = filtered(table, ["transaction_id", "sender_account", "receiver_account", "city"], "operations")
     if table.empty:
-        st.info("Ничего не нашлось. Уберите фильтр или измените запрос.")
+        st.info(NOTHING_FOUND)
         return
     left, right = st.columns([5, 3], gap="large")
     with left:
+        style.note("Нажмите на строку, чтобы увидеть разбор оценки.")
         table = shortened(table)
         picked = st.dataframe(
             with_risk_colors(table, "risk_score"), hide_index=True, height=620, key="operations_table",
-            on_select="rerun", selection_mode="single-row",
+            on_select="rerun", selection_mode="single-cell",
             column_order=["risk_score", "transaction_id", "timestamp", "sender_account", "receiver_account",
                           "amount", "reasons"],
             column_config={
@@ -102,11 +104,8 @@ def operations(analysis: Analysis) -> None:
                 "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
                 "reasons": st.column_config.TextColumn("Причины", width="large"),
             })
-        style.note("Нажмите на строку, чтобы увидеть разбор оценки.")
-    rows = picked.selection.rows
-    row = table.iloc[rows[0] if rows and rows[0] < len(table) else 0]
     with right:
-        operation(analysis, row["transaction_id"])
+        operation(analysis, clicked_row(picked, table)["transaction_id"])
 
 
 def operation(analysis: Analysis, item_id: str) -> None:
@@ -139,29 +138,40 @@ def operation(analysis: Analysis, item_id: str) -> None:
 
 
 def accounts(analysis: Analysis) -> None:
-    """Счета по убыванию риска."""
-    table = shortened(filtered(analysis.account_table, ["account", "role"], "accounts"))
-    picked = st.dataframe(
-        with_risk_colors(table, "risk_score"), hide_index=True, height=520, key="accounts_table",
-        on_select="rerun", selection_mode="single-row",
-        column_order=["risk_score", "account", "role", "received", "sent", "transfers", "reasons"],
-        column_config={
-            "risk_score": st.column_config.NumberColumn("Риск"), "account": "Счёт", "role": "Роль",
-            "received": st.column_config.NumberColumn("Получил, ₸", format="localized"),
-            "sent": st.column_config.NumberColumn("Отправил, ₸", format="localized"),
-            "transfers": "Операций", "reasons": st.column_config.TextColumn("Причины", width="large"),
-        })
-    rows = picked.selection.rows
-    if not rows or rows[0] >= len(table):
-        style.note("Нажмите на строку, чтобы открыть счёт на графе.")
+    """Счета по убыванию риска и разбор выбранного."""
+    table = filtered(analysis.account_table, ["account", "role"], "accounts")
+    if table.empty:
+        st.info(NOTHING_FOUND)
         return
-    account = table.iloc[rows[0]]["account"]
+    left, right = st.columns([5, 3], gap="large")
+    with left:
+        style.note("Нажмите на строку, чтобы увидеть причины оценки.")
+        table = shortened(table)
+        picked = st.dataframe(
+            with_risk_colors(table, "risk_score"), hide_index=True, height=620, key="accounts_table",
+            on_select="rerun", selection_mode="single-cell",
+            column_order=["risk_score", "account", "role", "received", "sent", "transfers", "reasons"],
+            column_config={
+                "risk_score": st.column_config.NumberColumn("Риск"), "account": "Счёт", "role": "Роль",
+                "received": st.column_config.NumberColumn("Получил, ₸", format="localized"),
+                "sent": st.column_config.NumberColumn("Отправил, ₸", format="localized"),
+                "transfers": "Операций", "reasons": st.column_config.TextColumn("Причины", width="large"),
+            })
+    with right:
+        account(analysis, clicked_row(picked, table)["account"])
+
+
+def account(analysis: Analysis, name: str) -> None:
+    """Почему у счёта такая оценка и куда идти дальше."""
+    found = analysis.accounts[name]
+    st.subheader(f"Счёт {name}")
+    account_summary(analysis, name)
+    style.html(style.reasons(found))
     with st.container(horizontal=True):
-        if st.button(f"Открыть {account} на графе", type="primary"):
-            state.show_account(account)
+        if st.button("Открыть на графе", key="account_graph", icon=":material/account_tree:"):
+            state.show_account(name)
             st.switch_page("ui/pages/graph.py")
-        found = analysis.accounts[account]
-        mark_button(account, "счёт", found.score, found.reasons[0])
+        mark_button(name, "счёт", found.score, found.reasons[0])
 
 
 def filtered(table: pd.DataFrame, columns: list[str], key: str) -> pd.DataFrame:

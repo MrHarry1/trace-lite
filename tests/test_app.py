@@ -56,7 +56,8 @@ def test_uploaded_file_gives_the_same_result():
 def test_broken_file_shows_a_reason_and_the_app_keeps_working(content, message):
     app = upload(start(), "битый.csv", content)
     assert message in app.error[0].value
-    app.button(key="first_demo").click().run()
+    assert app.file_uploader[0].value is None  # поле снова пустое, кнопка «Выбрать файл» на месте
+    upload(app, "transactions.csv", DEMO.read_bytes())
     assert not app.error
     assert "transactions.csv" in app.title[0].value
 

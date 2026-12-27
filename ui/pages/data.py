@@ -15,16 +15,21 @@ EXAMPLES = {
 }
 
 
-def upload(key: str) -> None:
+def upload(place: str) -> None:
     """Поле загрузки и кнопка с демо-файлом."""
+    attempt = st.session_state.setdefault("upload_attempt", 0)
+    key = f"{place}_{attempt}"
+
     def opened() -> None:
         file = st.session_state[key]
         if file is not None:
             state.open_file(file.name, file.getvalue())
+            # Новый ключ даёт пустое поле: кнопка «Выбрать файл» снова на месте, даже если файл не подошёл.
+            st.session_state["upload_attempt"] = attempt + 1
 
     st.file_uploader("CSV с транзакциями", type=["csv", "txt"], key=key, on_change=opened)
-    st.button("Открыть демо-файл организаторов", on_click=state.open_demo, key=f"{key}_demo",
-              type="primary" if key == "first" else "secondary")
+    st.button("Открыть демо-файл организаторов", on_click=state.open_demo, key=f"{place}_demo",
+              type="primary" if place == "first" else "secondary")
 
 
 def welcome() -> None:

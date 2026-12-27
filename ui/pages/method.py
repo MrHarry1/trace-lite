@@ -81,7 +81,8 @@ def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
         (codes.AMOUNT, f"Сумма в {steps_up} раз выше обычной для счёта. Если это покупка в магазине, вес "
                        f"{weight(WEIGHTS.amount_to_merchant)}", weight(WEIGHTS.amount)),
         (codes.TWO_CITIES, f"Между двумя платежами пришлось бы двигаться быстрее {LIMITS.max_speed_kmh:.0f} км/ч. "
-                           "Без других признаков выше 69 не поднимает", weight((WEIGHTS.two_cities_online, WEIGHTS.two_cities))),
+                           "Без других признаков выше 69 не поднимает",
+         weight((WEIGHTS.two_cities_online, WEIGHTS.two_cities))),
         (codes.DAY_BURST, f"Днём подряд от {LIMITS.day_burst_min} получателей", weight(WEIGHTS.day_burst)),
         (codes.COLLECTION, "Много отправителей, но деньги остались на счёте",
          weight((WEIGHTS.collection_equal, WEIGHTS.collection_waiting))),

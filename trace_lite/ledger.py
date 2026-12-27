@@ -33,7 +33,7 @@ class Ledger:
     def __init__(self, transactions: pd.DataFrame) -> None:
         rows = zip(
             transactions["transaction_id"],
-            transactions["timestamp"].dt.to_pydatetime(),
+            (moment.to_pydatetime() for moment in transactions["timestamp"]),
             transactions["sender_account"],
             transactions["receiver_account"],
             transactions["amount"],

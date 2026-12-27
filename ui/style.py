@@ -63,12 +63,13 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-key img {{ flex: none; }}
 
 .t-reasons {{ margin: 0; list-style: none; display: grid; gap: 0.6rem; }}
-.t-reasons li {{ display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.75rem; align-items: baseline; line-height: 1.45;
-  margin: 0; }}
+.t-reasons li {{ display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.75rem; align-items: baseline;
+  line-height: 1.45; margin: 0; }}
 .t-reasons b {{ font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }}
 .t-reasons small {{ display: block; color: {MUTED}; font-size: 0.875rem; }}
 
-.t-case {{ display: grid; grid-template-columns: 4.25rem 7.5rem minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; align-items: center; }}
+.t-case {{ display: grid; grid-template-columns: 4.25rem 7.5rem minmax(0, 1fr) auto; gap: 0.25rem 1.25rem;
+  align-items: center; }}
 .t-case > b {{ font-size: 2rem; line-height: 1; font-weight: 680; font-variant-numeric: tabular-nums; }}
 .t-case > b small {{ display: block; font-size: 0.8125rem; font-weight: 500; margin-top: 0.25rem; }}
 .t-case h3 {{ font-size: 1.0625rem; font-weight: 620; margin: 0 0 0.2rem; padding: 0; }}
@@ -94,7 +95,8 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 [data-testid="stFileUploaderDropzoneInstructions"] span::after {{
   content: "или перетащите его сюда. CSV до 50 МБ"; font-size: 0.875rem; }}
 
-.t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED}; font-size: 0.875rem; }}
+.t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED};
+  font-size: 0.875rem; }}
 </style>
 """
 
@@ -150,8 +152,9 @@ def levels_bar(counts: dict[str, int]) -> str:
     ranges = {HIGH: "высокий риск, 70–100", MEDIUM: "средний, 40–69", LOW: "низкий, 0–39"}
     bar = "".join(f'<span style="flex:{count} 0 0;background:{FILL[level]}"></span>'
                   for level, count in counts.items() if count)
-    key = "".join(f'<span><i style="background:{FILL[level]}"></i><b class="t-num">{text.number(count)}</b> {ranges[level]}</span>'
-                  for level, count in counts.items())
+    key = "".join(
+        f'<span><i style="background:{FILL[level]}"></i>'
+        f'<b class="t-num">{text.number(count)}</b> {ranges[level]}</span>' for level, count in counts.items())
     return f'<div class="t-bar">{bar}</div><div class="t-key">{key}</div>'
 
 

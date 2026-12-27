@@ -84,7 +84,8 @@ def test_context_columns_do_not_create_alarms_in_demo(demo):
 
 def test_weights_of_strong_features_are_enough_for_high_risk():
     weights = DEFAULT.weights
-    strong = [*weights.chain, weights.split_merge, weights.ring, weights.fan_in, weights.structuring, weights.night_burst]
+    strong = [*weights.chain, weights.split_merge, weights.ring, weights.fan_in, weights.structuring,
+              weights.night_burst]
     assert all(combine([signal(weight)]) >= 70 for weight in strong)
     assert combine([signal(weights.night, code=NIGHT)]) < 40
     assert not math.isclose(weights.day_burst, weights.night_burst)

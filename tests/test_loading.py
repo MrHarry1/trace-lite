@@ -58,7 +58,8 @@ def test_separators_and_encodings(separator, encoding):
 
 
 def test_other_order_extra_columns_and_header_style():
-    header = "City;AMOUNT;Transaction ID;timestamp;sender_account;receiver_account;channel;sender_account_age_days;comment"
+    header = ("City;AMOUNT;Transaction ID;timestamp;sender_account;receiver_account;channel;"
+              "sender_account_age_days;comment")
     row = load_transactions(f"{header}\nАктобе;5000;T1;2026-11-14 03:12;A1;A2;Mobile;10;за обед".encode()).transactions
     assert list(row.columns) == HEADER.split(",")
     assert row.iloc[0]["channel"] == "mobile"

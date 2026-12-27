@@ -74,7 +74,8 @@ def account_report(analysis: Analysis, account: str) -> bytes:
         [*analysis.ledger.outgoing.get(account, []), *analysis.ledger.incoming.get(account, [])],
         key=lambda item: item.time)
     return _build(f"Счёт {account}", [
-        _paragraph(f"<b>{found.score} из 100, {found.level.lower()} риск.</b> Роль: {analysis.roles[account].lower()}."),
+        _paragraph(f"<b>{found.score} из 100, {found.level.lower()} риск.</b> "
+                   f"Роль: {analysis.roles[account].lower()}."),
         *_reasons(found),
         _picture(account_view(analysis, account), analysis),
         *(_paragraph(f"<b>{escape(scheme.name)}.</b> {escape(scheme.story)}") for scheme in schemes[:3]),
@@ -132,8 +133,9 @@ def _reasons(found: Assessment) -> list[Flowable]:
         return [_paragraph(escape(found.reasons[0]))]
     table = Table(rows, colWidths=[34, WIDTH - 34])
     table.setStyle(TableStyle([
-        ("FONT", (0, 0), (0, -1), BOLD, 10), ("TEXTCOLOR", (0, 0), (0, -1), INK), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+        ("FONT", (0, 0), (0, -1), BOLD, 10), ("TEXTCOLOR", (0, 0), (0, -1), INK),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     return [table]
 

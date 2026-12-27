@@ -67,7 +67,8 @@ def _read_file(path: Path) -> bytes:
     except FileNotFoundError as error:
         raise CsvError(f"Файл {path} не найден.") from error
     except OSError as error:
-        raise CsvError(f"Не удалось открыть {path}. Проверьте, что это файл и он не занят другой программой.") from error
+        raise CsvError(
+            f"Не удалось открыть {path}. Проверьте, что это файл и он не занят другой программой.") from error
 
 
 def _decode(raw: bytes) -> str:

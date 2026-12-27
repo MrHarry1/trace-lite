@@ -1,0 +1,13 @@
+# Настройки тестов и проверки стиля. Зависимости лежат в requirements.txt.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["B905"]  # zip без strict: длины проверены рядом

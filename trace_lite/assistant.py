@@ -112,7 +112,8 @@ def _facts(analysis: Analysis, account: str) -> dict[str, object]:
             {
                 "номер": item.id,
                 "время": text.moment(item.time),
-                "направление": f"отправил на {item.receiver}" if item.sender == account else f"получил от {item.sender}",
+                "направление": (
+                    f"отправил на {item.receiver}" if item.sender == account else f"получил от {item.sender}"),
                 "сумма": text.money(item.amount),
                 "оценка": analysis.transfers[item.id].score,
             }

@@ -46,7 +46,8 @@ def simple_rules(month: Labelled) -> set[str]:
             item.amount >= 10 * usual[item.sender]
             or is_night(item, DEFAULT)
             or (is_large and (item.sender_age or 0) <= limits.new_account_days)
-            or (is_large and any(other.amount * limits.transit_keep <= item.amount <= other.amount for other in arrived))
+            or (is_large and any(
+                other.amount * limits.transit_keep <= item.amount <= other.amount for other in arrived))
             or len(senders) >= limits.fan_in_senders
             or limit_above(item.amount, DEFAULT)
         ):

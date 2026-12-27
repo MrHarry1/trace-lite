@@ -114,8 +114,9 @@ def operation(analysis: Analysis, item_id: str) -> None:
     item, found = analysis.ledger.by_id[item_id], analysis.transfers[item_id]
     st.subheader(f"Операция {item.id}")
     style.html(style.score(found))
-    style.html(f'<p class="t-lead">{escape(item.sender)} → {escape(item.receiver)}, <b>{text.money(item.amount)}</b><br>'
-               f'<span class="t-note">{text.moment(item.time)}, {escape(item.city)}, канал {escape(item.channel)}</span></p>')
+    details = f"{text.moment(item.time)}, {item.city}, канал {item.channel}"
+    style.html(f'<p class="t-lead">{escape(item.sender)} → {escape(item.receiver)}, '
+               f'<b>{text.money(item.amount)}</b><br><span class="t-note">{escape(details)}</span></p>')
     style.html(style.reasons(found))
     st.plotly_chart(charts.history_figure(analysis, item), theme=None, config={"displayModeBar": False},
                     key=f"history_{item.id}")

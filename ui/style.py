@@ -38,6 +38,7 @@ CSS = f"""
 :is(.stAppHeader, .stSidebar) a:hover {{ background: #1D3A46; }}
 :is(.stAppHeader, .stSidebar) a[aria-current="page"] {{ background: #25505F; }}
 [data-testid="stMainBlockContainer"] {{ max-width: 1320px; padding-top: 5.25rem; padding-bottom: 3rem; }}
+@media (max-width: 1200px) {{ [data-testid="stMainBlockContainer"] {{ padding-left: 2rem; padding-right: 2rem; }} }}
 h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-note {{ color: {MUTED}; font-size: 0.875rem; line-height: 1.45; max-width: 75ch; margin: 0; }}
 .t-lead {{ font-size: 1.0625rem; line-height: 1.55; max-width: 84ch; margin: 0; text-wrap: pretty; }}

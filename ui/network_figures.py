@@ -188,10 +188,13 @@ def account_figure(view: View, account: str, analysis: Analysis) -> go.Figure:
     """Слева те, кто платил счёту, справа те, кому платил он."""
     figure = go.Figure([*_risk_arrows(view, analysis),
                         _nodes(view, analysis.roles, analysis, set(view.positions), centre=account)])
-    for place in {round(x) for x, _ in view.positions.values()}:
-        figure.add_annotation(x=place, y=1, yref="paper", yanchor="top", text=COLUMN_TITLES[place], showarrow=False,
+    columns = {round(x) for x, _ in view.positions.values()}
+    is_wide = len(columns) > 3  # пять заголовков в одну строку не помещаются в узкое окно
+    for place in columns:
+        title = "<br>".join(COLUMN_TITLES[place].rsplit(" ", 1)) if is_wide else COLUMN_TITLES[place]
+        figure.add_annotation(x=place, y=1, yref="paper", yanchor="top", text=title, showarrow=False,
                               font={"size": 13, "color": MUTED})
-    _finish(figure, _fit(figure, view, above=1.0))
+    _finish(figure, _fit(figure, view, above=1.4 if is_wide else 1.0))
     return figure
 
 
@@ -368,7 +371,7 @@ def _captions(
         if name in details:
             caption += f"<br>{details[name]}"
         elif has_room and role != roles.ORDINARY:
-            wrapped = _wrap(role, 19 if place == "bottom center" else 16)
+            wrapped = _wrap(role, 19 if place == "bottom center" else 14)
             caption += f"<br><span style='color:{MUTED};font-size:11px'>{wrapped}</span>"
         shown.append(caption)
         places.append(place)
@@ -434,7 +437,7 @@ def _fit(figure: go.Figure, view: View, *, above: float = 0.6) -> int:
     first, last = min(in_column), max(in_column)
     has_side_captions = (in_column[first] > 1 or in_column[last] > 1
                          or in_column[first + 1] > CROWDED or in_column[last - 1] > CROWDED)
-    side = max(0.45, 0.22 * (last - first)) if has_side_captions else 0.45
+    side = max(0.45, 0.26 * (last - first)) if has_side_captions else 0.45
     heights = [y for trace in figure.data for y in trace.y if y is not None]
     top, bottom = max(heights) + above, min(heights) - 0.75
     figure.update_xaxes(range=[first - side, last + side])

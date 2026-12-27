@@ -65,7 +65,7 @@ def quality_figure(by_kind: pd.DataFrame) -> go.Figure:
         x=table["полнота"], y=table["схема"], orientation="h", marker={"color": "#00788C"}, width=0.55,
         text=[f"{text.percent(row.полнота)}, {row.найдено} из {row.операций}" for row in table.itertuples()],
         textposition="outside", textfont={"size": 13, "color": INK}, cliponaxis=False, hoverinfo="skip"))
-    figure.update_xaxes(range=[0, 1.28], visible=False)
+    figure.update_xaxes(range=[0, 1.42], visible=False)
     _finish(figure, 60 + 34 * len(table))
     return figure.update_yaxes(showgrid=False, ticksuffix="  ", tickfont={"size": 13, "color": INK})
 
@@ -76,6 +76,7 @@ def _finish(figure: go.Figure, height: int) -> go.Figure:
         font={"family": FONT, "size": 13, "color": INK}, separators=", ",
         hoverlabel={"bgcolor": PAPER, "bordercolor": LINE, "font": {"family": FONT, "color": INK}},
     )
-    figure.update_xaxes(showgrid=False, zeroline=False, tickfont={"color": MUTED, "size": 12}, automargin=True)
+    figure.update_xaxes(showgrid=False, zeroline=False, tickfont={"color": MUTED, "size": 12}, automargin=True,
+                        ticklabelstandoff=6)
     figure.update_yaxes(gridcolor="#E6EDEF", zeroline=False, tickfont={"color": MUTED, "size": 12}, automargin=True)
     return figure

@@ -10,6 +10,7 @@ from trace_lite.network import (
     scheme_view,
 )
 from trace_lite.roles import MERCHANT
+from ui.network_figures import account_figure, group_figure, network_figure
 
 
 def test_arrows_go_from_sender_to_receiver(demo):
@@ -64,3 +65,16 @@ def test_groups_cover_every_risky_account_once(demo):
     assert max(len(group.schemes) for group in groups) >= 3  # одна группа связывает несколько дел
     for group in groups:
         assert set(group_view(demo, group).positions) <= set(group.accounts)
+
+
+def test_arrow_hints_never_take_a_click_from_an_account(demo):
+    figures = [group_figure(group_view(demo, group), demo) for group in risk_groups(demo)]
+    figures += [account_figure(account_view(demo, name, 2), name, demo) for name in list(demo.accounts)[::10]]
+    for figure in figures:
+        *arrows, nodes = figure.data
+        places = set(zip(nodes.x, nodes.y))
+        assert all(trace.hoverinfo == "skip" or not places & set(zip(trace.x, trace.y)) for trace in arrows)
+
+    # на карте всей сети стрелки идут прямо по узлам, там нажатие достаётся меньшей точке
+    *_, hints, dots = network_figure(network_view(demo), demo).data
+    assert hints.marker.size > dots.marker.size

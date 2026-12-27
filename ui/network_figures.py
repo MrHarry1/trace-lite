@@ -21,10 +21,12 @@ from ui.style import ACCENT, FILL, INK, LINE, MUTED, PAPER
 
 FONT = "Golos Text, Segoe UI, sans-serif"
 NODE = 30  # диаметр узла в пикселях
+DOT = 13  # диаметр узла на карте всей сети
 FADED = "#DCE5E8"
 CALM_ARROW = "#B4C3C9"
 HALO = ", ".join(["0 0 3px #FFFFFF"] * 5)  # белый контур, чтобы подписи читались поверх стрелок
 SAMPLES = 32  # на столько отрезков делим дугу
+FREE = 10  # у каждого конца стрелки столько отрезков без подсказки: там отвечает узел
 CROWDED = 4  # если счетов в столбце больше, роли под ними не подписываем
 
 PASS_ON = "diamond"  # получил и отправил дальше
@@ -207,17 +209,20 @@ def network_figure(view: View, analysis: Analysis) -> go.Figure:
     """Все переводы файла: рискованные красные, остальные серым фоном."""
     calm_x: list[float | None] = []
     calm_y: list[float | None] = []
-    risky = []
+    risky = {}
     for sender, receiver, data in view.graph.edges(data=True):
         start, end = view.positions[sender], view.positions[receiver]
         if level_of(data["score"]) == HIGH:
-            risky.append(_arrow(_curve(start, end), 2, FILL[HIGH], _edge_hint(data, analysis), gap=7))
+            risky[_edge_hint(data, analysis)] = _curve(start, end)
         else:
             calm_x += [start[0], end[0], None]
             calm_y += [start[1], end[1], None]
     calm = go.Scatter(x=calm_x, y=calm_y, mode="lines", hoverinfo="skip", showlegend=False,
                       line={"color": FADED, "width": 1})
-    figure = go.Figure([calm, *risky, _dots(view, analysis)])
+    arrows = [_arrow(path, 2, FILL[HIGH], gap=7) for path in risky.values()]
+    # Стрелки на карте проходят прямо по узлам. Plotly выбирает меньшую из точек под курсором,
+    # поэтому точки подсказок крупнее узлов: нажатие всегда достаётся узлу.
+    figure = go.Figure([calm, *arrows, _hints(risky, size=DOT + 1), _dots(view, analysis)])
     _finish(figure, 760)
     return figure
 
@@ -229,11 +234,13 @@ def _risk_arrows(view: View, analysis: Analysis) -> list[go.Scatter]:
     """Стрелки между счетами: красные рискованные, серые обычные. Толщина зависит от суммы."""
     edges = sorted(view.graph.edges(data=True), key=lambda edge: edge[2]["score"])
     largest = max((data["amount"] for _, _, data in edges), default=1.0)
-    return [
-        _arrow(_route(view, sender, receiver), 1.5 + 3.5 * sqrt(data["amount"] / largest),
-               FILL[HIGH] if level_of(data["score"]) == HIGH else CALM_ARROW, _edge_hint(data, analysis))
-        for sender, receiver, data in edges
-    ]
+    arrows, hints = [], {}
+    for sender, receiver, data in edges:
+        path = _route(view, sender, receiver)
+        color = FILL[HIGH] if level_of(data["score"]) == HIGH else CALM_ARROW
+        arrows.append(_arrow(path, 1.5 + 3.5 * sqrt(data["amount"] / largest), color))
+        hints[_edge_hint(data, analysis)] = path
+    return [*arrows, _hints(hints)]
 
 
 def _route(view: View, sender: str, receiver: str) -> list[Point]:
@@ -272,7 +279,7 @@ def _curve(start: Point, end: Point, bend: Point = (0.0, 0.0)) -> list[Point]:
     return points
 
 
-def _arrow(path: list[Point], width: float, color: str, hint: str = "", gap: float = NODE / 2 + 2) -> go.Scatter:
+def _arrow(path: list[Point], width: float, color: str, gap: float = NODE / 2 + 2) -> go.Scatter:
     """Линия со стрелкой на конце. Наконечник не доходит до центра узла на gap пикселей."""
     middle = path[SAMPLES // 2]
     is_straight = middle == _between(path[0], path[-1])
@@ -287,8 +294,17 @@ def _arrow(path: list[Point], width: float, color: str, hint: str = "", gap: flo
             "symbol": "triangle-up", "angleref": "previous", "color": color, "opacity": [0] * last + [1],
             "size": [0] * last + [head], "standoff": [0] * last + [gap + head / 2],
         },
-        hovertemplate=f"{hint}<extra></extra>" if hint else None,
-        hoverinfo=None if hint else "skip",
+        hoverinfo="skip",
+    )
+
+
+def _hints(paths: dict[str, list[Point]], size: int = 6) -> go.Scatter:
+    """Невидимые точки вдоль стрелок: при наведении на них всплывает описание перевода."""
+    places = [(point, hint) for hint, path in paths.items() for point in path[FREE:-FREE]]
+    return go.Scatter(
+        x=[x for (x, _), _ in places], y=[y for (_, y), _ in places], mode="markers", showlegend=False,
+        marker={"size": size, "opacity": 0}, hovertext=[hint for _, hint in places],
+        hovertemplate="%{hovertext}<extra></extra>",
     )
 
 
@@ -322,7 +338,7 @@ def _dots(view: View, analysis: Analysis) -> go.Scatter:
         x=[view.positions[name][0] for name in names], y=[view.positions[name][1] for name in names],
         mode="markers", showlegend=False, customdata=names,
         marker={
-            "size": 13, "opacity": 1, "line": {"color": PAPER, "width": 1.5},
+            "size": DOT, "opacity": 1, "line": {"color": PAPER, "width": 1.5},
             "symbol": [shape(analysis.roles[name]) for name in names],
             "color": [FILL[analysis.accounts[name].level] for name in names],
         },
@@ -438,7 +454,9 @@ def _finish(figure: go.Figure, height: int, controls: Scheme | None = None) -> N
         font={"family": FONT, "color": INK, "size": 13}, showlegend=False, dragmode="pan", clickmode="event+select",
         hoverlabel={"bgcolor": PAPER, "bordercolor": LINE, "font": {"family": FONT, "size": 13, "color": INK}},
     )
-    figure.update_traces(unselected={"marker": {"opacity": 1}}, selector={"mode": "markers"})
+    # после нажатия рисунок не бледнеет, а невидимые точки остаются невидимыми
+    figure.update_traces(unselected={"marker": {"opacity": 1}, "textfont": {"color": INK}})
+    figure.update_traces(unselected={"marker": {"opacity": 0}}, selector={"marker.opacity": 0})
     if controls:
         figure.update_layout(height=height + 126, margin={"t": 54, "b": 72})
         _add_controls(figure, controls)

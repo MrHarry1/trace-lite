@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Sequence
 from html import escape
 
 import pandas as pd
@@ -41,6 +42,12 @@ def shortened(table: pd.DataFrame) -> pd.DataFrame:
         style.note(f"Показаны первые {text.number(MAX_ROWS)} строк из {text.number(len(table))}. "
                    "Остальные можно найти поиском.")
     return table.head(MAX_ROWS)
+
+
+def numbers_table(key: str, columns: Sequence[str], rows: Iterable[Sequence[object]]) -> None:
+    """Небольшая таблица: в первой колонке название, дальше числа."""
+    with st.container(key=f"numbers_{key}"):
+        st.table(pd.DataFrame(rows, columns=list(columns)).set_index(columns[0]))
 
 
 def with_risk_colors(table: pd.DataFrame, column: str) -> Styler:

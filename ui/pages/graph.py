@@ -12,7 +12,7 @@ from trace_lite.advice import ADVICE, VICTIM_NOTE, Advice, account_advice
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.ledger import Transfer
-from trace_lite.network import Group, account_view, group_view, scheme_view
+from trace_lite.network import Group, View, account_view, group_view, scheme_view
 from trace_lite.report import account_report, scheme_report
 from trace_lite.schemes.base import Scheme
 from ui import network_figures, state, style
@@ -38,19 +38,30 @@ def legend(*, has_widths: bool = True) -> str:
     return f'<div class="t-key">{"".join(f"<span>{item}</span>" for item in items)}</div>'
 
 
-def draw(figure: go.Figure, *, is_big: bool = False) -> None:
-    """Показывает граф. Нажатие на узел открывает этот счёт."""
+def draw(figure: go.Figure, view: View, *, is_big: bool = False, fits_phone: bool = False) -> None:
+    """Показывает граф. Нажатие на узел открывает этот счёт, а на телефоне счёт выбирают кнопкой под рисунком."""
     clicks = st.session_state.setdefault("clicks", 0)
-    event = st.plotly_chart(
-        figure, theme=None, on_select="rerun", selection_mode="points", key=f"graph_{clicks}",
-        config={"displayModeBar": is_big, "scrollZoom": is_big, "displaylogo": False,
-                "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toImage"]})
+    is_phone = state.is_phone()
+    if is_phone:
+        figure.update_layout(dragmode=False)  # палец листает страницу, а не двигает рисунок
+    has_tools = is_big and not is_phone
+    with st.container(key="swipe" if is_phone and not fits_phone else "graph"):
+        event = st.plotly_chart(
+            figure, theme=None, on_select="rerun", selection_mode="points", key=f"graph_{clicks}",
+            config={"displayModeBar": has_tools, "scrollZoom": has_tools, "displaylogo": False,
+                    "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toImage"]})
+    if is_phone and not fits_phone:
+        style.note("Рисунок шире экрана: листайте его вбок.")
     style.html(legend(has_widths=not is_big))  # на карте всей сети стрелки одинаковые
-    style.note("Нажмите на узел, чтобы открыть этот счёт.")
-    chosen = [point["customdata"] for point in event.selection.points if isinstance(point.get("customdata"), str)]
+    if is_phone:
+        chosen = None if is_big else st.pills("Открыть счёт", list(view.positions), key=f"open_{clicks}")
+    else:
+        style.note("Нажмите на узел, чтобы открыть этот счёт.")
+        names = (point.get("customdata") for point in event.selection.points)
+        chosen = next((name for name in names if isinstance(name, str)), None)
     if chosen:
         st.session_state["clicks"] += 1  # новый ключ сбрасывает выделение на рисунке
-        state.show_account(chosen[0])
+        state.show_account(chosen)
         st.rerun()
 
 
@@ -101,7 +112,9 @@ def case(analysis: Analysis) -> None:
     found = analysis.riskiest(scheme)
     left, right = st.columns([5, 2], gap="large")
     with left:
-        draw(network_figures.scheme_figure(scheme_view(analysis, scheme), scheme, analysis))
+        view = scheme_view(analysis, scheme)
+        vertical = network_figures.turned(view, scheme) if state.is_phone() else None
+        draw(network_figures.scheme_figure(vertical or view, scheme, analysis), view, fits_phone=vertical is not None)
         st.subheader("Операции по порядку")
         transfers_table(analysis, scheme.transfers)
     with right:
@@ -134,7 +147,7 @@ def account(analysis: Analysis) -> None:
     view = account_view(analysis, name, 2 if steps == "2 шага" else 1, with_shops)
     left, right = st.columns([5, 2], gap="large")
     with left:
-        draw(network_figures.account_figure(view, name, analysis))
+        draw(network_figures.account_figure(view, name, analysis), view)
         if view.hidden:
             style.note(f"Не поместилось: {text.plural(view.hidden, 'счёт', 'счёта', 'счетов')}. "
                        "Показаны соседи с самой высокой оценкой.")
@@ -205,9 +218,10 @@ def network(file: state.Opened) -> None:
     group = next((group for group in groups if f"group-{group.number}" == chosen), None)
     with left:
         if group:
-            draw(network_figures.group_figure(group_view(analysis, group), analysis))
+            inside = group_view(analysis, group)
+            draw(network_figures.group_figure(inside, analysis), inside)
         else:
-            draw(network_figures.network_figure(view, analysis), is_big=True)
+            draw(network_figures.network_figure(view, analysis), view, is_big=True)
             if view.hidden:
                 style.note(f"Скрыто счетов: {text.number(view.hidden)}. Показаны счета с самой высокой оценкой.")
     with right:

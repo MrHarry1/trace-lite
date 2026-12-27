@@ -8,7 +8,10 @@ import pytest
 from conftest import DEMO, ROOT, Book
 from streamlit.testing.v1 import AppTest
 
-PAGES = {"Риски": "ui/pages/risks.py", "Граф": "ui/pages/graph.py", "Метод": "ui/pages/method.py"}
+PAGES = {
+    "Риски": "ui/pages/risks.py", "Граф": "ui/pages/graph.py",
+    "План": "ui/pages/plan.py", "Метод": "ui/pages/method.py",
+}
 
 
 def start() -> AppTest:
@@ -27,7 +30,11 @@ def words(app: AppTest) -> str:
     """Весь текст страницы: заголовки, пояснения и подписи кнопок."""
     parts = [*app.title, *app.subheader, *app.error, *app.info, *app.warning, *app.html]
     shown = " ".join(re.sub(r"<style>.*?</style>|<[^>]+>", " ", str(part.value), flags=re.DOTALL) for part in parts)
-    return " ".join([shown, *(button.label for button in app.button)]).replace("\u00a0", " ")
+    return " ".join(" ".join([shown, *(button.label for button in app.button)]).split())
+
+
+def title(app: AppTest) -> str:
+    return app.title[0].value.replace("\u00a0", " ")
 
 
 @pytest.fixture
@@ -71,7 +78,7 @@ def test_rows_with_mistakes_are_listed():
 
 def test_pages_ask_for_a_file_first():
     app = start()
-    for page in ("Риски", "Граф"):
+    for page in ("Риски", "Граф", "План"):
         app.switch_page(PAGES[page]).run()
         assert not app.exception
         assert app.title[0].value == "Сначала откройте файл"
@@ -102,6 +109,18 @@ def test_graph_modes_open(opened, mode):
     assert "Нажмите на узел" in words(opened)
 
 
+def test_phone_gets_its_own_graph(opened, monkeypatch):
+    """На телефоне цепочка идёт сверху вниз, остальные рисунки листают вбок, а счёт открывают кнопкой."""
+    monkeypatch.setattr("ui.state.is_phone", lambda: True)
+    opened.switch_page(PAGES["Граф"]).run()
+    assert "Рисунок шире экрана" not in words(opened)
+    opened.selectbox[0].select("ring-T000367").run()
+    assert "Рисунок шире экрана" in words(opened)
+    opened.pills[0].set_value("ACC0066").run()
+    assert not opened.exception
+    assert opened.selectbox[0].value == "ACC0066"
+
+
 def test_from_risk_list_to_the_case_and_its_mark(opened):
     opened.switch_page(PAGES["Граф"]).run()
     opened.selectbox[0].select("ring-T000367").run()
@@ -110,6 +129,29 @@ def test_from_risk_list_to_the_case_and_its_mark(opened):
     opened.switch_page(PAGES["Риски"]).run()
     opened.segmented_control[0].set_value("Отмеченные").run()
     assert opened.dataframe[0].value["номер"].tolist() == ["ring-T000367"]
+
+
+def test_plan_changes_with_its_settings(opened):
+    opened.switch_page(PAGES["План"]).run()
+    hours, _, _ = opened.number_input
+    order, border = opened.segmented_control
+    assert title(opened) == "За 8 часов вы проверите 13 из 27 дел"
+    assert "Совет: выберите порядок «По отдаче»" in words(opened)
+    order.set_value("По отдаче").run()
+    assert title(opened) == "За 8 часов вы проверите 20 из 27 дел"
+    border.set_value(90).run()
+    assert title(opened) == "За 8 часов вы успеете проверить всё"
+    hours.set_value(1).run()
+    assert title(opened) == "За 1 час вы проверите 2 из 11 дел"
+
+
+def test_plan_counts_the_effect(opened):
+    opened.switch_page(PAGES["План"]).run()
+    assert "Время 8 ч 28 мин" in words(opened)
+    assert "Деньги 47 400 ₸" in words(opened)
+    *_, cost = opened.number_input
+    cost.set_value(0).run()
+    assert "Деньги 0 ₸" in words(opened)
 
 
 def test_assistant_answer_is_marked_as_a_draft(opened):

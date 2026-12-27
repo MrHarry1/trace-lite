@@ -13,7 +13,7 @@ import streamlit as st
 from trace_lite import Analysis, CsvError, analyze, load_transactions
 from trace_lite.loading import Loaded
 from trace_lite.network import Group, View, network_view, risk_groups
-from trace_lite.quality import Quality, measure
+from trace_lite.quality import Quality, Selection, compare_selections, measure
 
 DEMO = Path(__file__).resolve().parent.parent / "data" / "transactions.csv"
 
@@ -60,6 +60,17 @@ def quality() -> Quality:
     return measure()
 
 
+@st.cache_resource(show_spinner="Сравниваю способы проверки на 20 выдуманных месяцах, это займёт несколько секунд")
+def selections() -> dict[int | str, Selection]:
+    """Сколько проверок и находок даёт каждая граница оценки и простые правила."""
+    return compare_selections()
+
+
+def is_phone() -> bool:
+    """Открыта ли страница на телефоне. Графу там нужен другой рисунок, а ширину окна сервер не знает."""
+    return "Mobi" in (st.context.headers.get("User-Agent") or "")
+
+
 def open_file(name: str, content: bytes) -> None:
     """Запоминает файл. Если он не читается, запоминает причину."""
     for key in ("file", "error", "case", "account", "group", "marks", "drafts", "cases_shown"):
@@ -91,11 +102,17 @@ def opened_or_demo() -> Opened:
     return opened() or Opened(DEMO.name, content, *_process(content))
 
 
-def keep(name: str, options: Sequence[str]) -> dict[str, object]:
+def keep(name: str, options: Sequence[object]) -> dict[str, object]:
     """Настройки виджета, выбор в котором не теряется при переходе между страницами."""
     if st.session_state.get(name) not in options:
         st.session_state[name] = options[0]
     st.session_state[f"{name}_widget"] = st.session_state[name]
+    return {"key": f"{name}_widget", "on_change": _remember, "args": (name,)}
+
+
+def keep_number(name: str, first: int) -> dict[str, object]:
+    """То же для поля с числом: сначала в нём стоит first."""
+    st.session_state[f"{name}_widget"] = st.session_state.setdefault(name, first)
     return {"key": f"{name}_widget", "on_change": _remember, "args": (name,)}
 
 

@@ -13,6 +13,7 @@ page = st.navigation(
         st.Page("ui/pages/data.py", title="Данные", default=True),
         st.Page("ui/pages/risks.py", title="Риски", url_path="risks"),
         st.Page("ui/pages/graph.py", title="Граф", url_path="graph"),
+        st.Page("ui/pages/plan.py", title="План", url_path="plan"),
         st.Page("ui/pages/method.py", title="Метод", url_path="method"),
     ],
     position="top",

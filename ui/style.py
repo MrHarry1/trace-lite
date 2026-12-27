@@ -99,6 +99,17 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 /* Реклама Streamlit для разработчиков. Она видна, если на компьютере есть ИИ-помощник для кода, и закрывает кнопки. */
 [data-testid="stSkillsNudge"] {{ display: none; }}
 
+.st-key-swipe {{ overflow-x: auto; }}  /* граф на телефоне шире экрана, его листают вбок */
+.st-key-swipe > div {{ min-width: 660px; }}
+
+.t-text p {{ margin: 0 0 0.75rem; max-width: 75ch; line-height: 1.5; }}
+/* Таблица из чисел: они стоят по правому краю, а на телефоне все колонки помещаются на экран.
+   Выравнивание и отступы Streamlit задаёт в самих ячейках, поэтому здесь important. */
+[class*="st-key-numbers"] :is(th, td):not(:first-child) {{ text-align: right !important; }}
+@media (max-width: 640px) {{
+  [class*="st-key-numbers"] :is(th, td) {{ font-size: 0.75rem; padding: 0.4rem 0.25rem !important; }}
+}}
+
 .t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED};
   font-size: 0.875rem; }}
 </style>
@@ -124,6 +135,12 @@ def note(content: str) -> None:
 def lead(content: str) -> None:
     """Вводная фраза под заголовком."""
     html(f'<p class="t-lead">{escape(content)}</p>')
+
+
+def paragraphs(items: Iterable[tuple[str, str]]) -> None:
+    """Абзацы с выделенным началом: вывод и пояснение к нему."""
+    html('<div class="t-text">' + "".join(
+        f"<p><b>{escape(start)}</b> {escape(rest)}</p>" for start, rest in items) + "</div>")
 
 
 def facts(pairs: Iterable[tuple[str, str]]) -> None:

@@ -42,6 +42,13 @@ def test_duration(seconds, expected):
     assert plain(text.duration(timedelta(seconds=seconds))) == expected
 
 
+@pytest.mark.parametrize(("minutes", "expected"), [
+    (0, "0 мин"), (6, "6 мин"), (60, "1 ч"), (636, "10 ч 36 мин"), (6000, "100 ч"),
+])
+def test_work_time_is_not_split_into_days(minutes, expected):
+    assert plain(text.work_time(timedelta(minutes=minutes))) == expected
+
+
 def test_money():
     assert plain(text.money(752_000)) == "752 000 ₸"
     assert plain(text.money_short(52_570_190)) == "52,6 млн ₸"

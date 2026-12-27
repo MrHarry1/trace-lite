@@ -7,10 +7,11 @@ import plotly.graph_objects as go
 
 from trace_lite import text
 from trace_lite.analysis import Analysis
-from trace_lite.config import HIGH
+from trace_lite.config import HIGH, LOW
 from trace_lite.ledger import Transfer
+from trace_lite.plan import Plan
 from ui.network_figures import FONT
-from ui.style import FILL, INK, LINE, MUTED, PAPER
+from ui.style import ACCENT, FILL, INK, LINE, MUTED, PAPER
 
 
 def days_figure(transactions: pd.DataFrame) -> go.Figure:
@@ -56,6 +57,39 @@ def history_figure(analysis: Analysis, item: Transfer) -> go.Figure:
              if min(amounts) * 0.5 <= value <= max(amounts) * 2]
     figure.update_yaxes(type="log", tickvals=ticks, ticktext=[text.money(value) for value in ticks])
     return _finish(figure, 230)
+
+
+def plan_figure(plans: dict[str, Plan], chosen: str) -> go.Figure:
+    """Какая доля денег проверена к каждому часу при разном порядке дел. Выбранный порядок выделен."""
+    figure = go.Figure()
+    dashes = dict(zip(plans, ("solid", "dash", "dot"), strict=False))
+    for order in sorted(plans, key=lambda name: name == chosen):  # выбранная линия ложится сверху
+        plan, is_chosen = plans[order], order == chosen
+        figure.add_scatter(
+            x=[0, *(step.spent.total_seconds() / 3600 for step in plan.steps)],
+            y=[0, *(step.amount / plan.amount for step in plan.steps)],
+            name=order, mode="lines+markers" if is_chosen else "lines", cliponaxis=False,
+            legendrank=1 if is_chosen else 2,
+            line={"color": ACCENT if is_chosen else FILL[LOW], "width": 3 if is_chosen else 2, "shape": "hv",
+                  "dash": "solid" if is_chosen else dashes[order]},
+            marker={"size": [0, *([8] * len(plan.steps))], "line": {"color": PAPER, "width": 1.5}},
+            customdata=["Начало", *(
+                f"{step.task.name}, {text.money(step.task.amount)}<br>Прошло {text.work_time(step.spent)}, "
+                f"проверено {text.percent(step.amount / plan.amount)} денег" for step in plan.steps)],
+            hovertemplate="%{customdata}<extra></extra>")
+    plan = plans[chosen]
+    hours, longest = (time.total_seconds() / 3600 for time in (plan.available, plan.needed))
+    if hours < longest:
+        figure.add_vline(x=hours, line={"color": INK, "width": 1.5, "dash": "dot"})
+        figure.add_annotation(
+            x=hours, y=0.02, text=f"&nbsp;{text.work_time(plan.available)}&nbsp;", showarrow=False, yanchor="bottom",
+            xanchor="right" if hours > longest / 2 else "left", font={"color": INK, "size": 13})
+    figure.update_layout(legend={"orientation": "h", "x": 0, "y": 1.02, "yanchor": "bottom"}, hovermode="closest")
+    figure.update_xaxes(title={"text": "часов работы", "font": {"color": MUTED, "size": 12}},
+                        range=[0, longest * 1.03])
+    figure.update_yaxes(title={"text": "доля проверенных денег", "font": {"color": MUTED, "size": 12}},
+                        range=[0, 1.04], tickformat=".0%")
+    return _finish(figure, 330)
 
 
 def quality_figure(by_kind: pd.DataFrame) -> go.Figure:

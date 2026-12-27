@@ -64,13 +64,19 @@ def duration(delta: timedelta) -> str:
     minutes = round(delta.total_seconds() / 60)
     if minutes < 1:
         return f"меньше{NBSP}минуты"
-    if minutes < 60:
-        return f"{minutes}{NBSP}мин"
-    hours, rest = divmod(minutes, 60)
-    if hours < 48:
-        return f"{hours}{NBSP}ч" + (f"{NBSP}{rest}{NBSP}мин" if rest else "")
-    days, hours = divmod(hours, 24)
+    if minutes < 48 * 60:
+        return work_time(delta)
+    days, hours = divmod(minutes // 60, 24)
     return f"{days}{NBSP}дн" + (f"{NBSP}{hours}{NBSP}ч" if hours else "")
+
+
+def work_time(delta: timedelta) -> str:
+    """Рабочее время: 14 ч 49 мин, 100 ч. На сутки не делим, потому что рабочий день короче."""
+    hours, minutes = divmod(round(delta.total_seconds() / 60), 60)
+    parts = [f"{number(hours)}{NBSP}ч"] if hours else []
+    if minutes or not hours:
+        parts.append(f"{minutes}{NBSP}мин")
+    return NBSP.join(parts)
 
 
 def after(delta: timedelta) -> str:

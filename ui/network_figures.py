@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 from math import sqrt
 
 import plotly.graph_objects as go
@@ -62,10 +63,25 @@ def scheme_figure(view: View, scheme: Scheme, analysis: Analysis) -> go.Figure:
         figure.update_xaxes(range=[-2.6, 2.6])
         figure.update_yaxes(range=[lowest - 0.5, 1.4], scaleanchor="x")
         height = round((1.9 - lowest) * 135)
+    elif _is_vertical(view):
+        figure.update_xaxes(range=[-0.12, 1])
+        figure.update_yaxes(range=[0.4 - len(view.positions), 0.4])
+        height = 92 * len(view.positions)
     else:
         height = _fit(figure, view)
-    _finish(figure, height, controls=scheme)
+    _finish(figure, height, controls=scheme, stop="Стоп" if _is_vertical(view) else "Остановить")
     return figure
+
+
+def turned(view: View, scheme: Scheme) -> View | None:
+    """Цепочка сверху вниз для узкого экрана. Круг или столбец из нескольких счетов так не нарисовать."""
+    if scheme.kind == RING or max(_columns(view).values()) > 1:
+        return None
+    return replace(view, positions={name: (0.0, -x) for name, (x, _) in view.positions.items()})
+
+
+def _is_vertical(view: View) -> bool:
+    return len(_columns(view)) == 1
 
 
 def _scene(
@@ -78,14 +94,16 @@ def _scene(
         for index, (path, item) in enumerate(zip(paths, scheme.transfers))
     ]
     aside = _amounts_aside(view, scheme, step)
-    nodes = _nodes(view, scheme.roles, analysis, reached, layout=_layout(scheme), details=aside)
+    nodes = _nodes(view, scheme.roles, analysis, reached, layout=_layout(view, scheme), details=aside)
     return [*arrows, _amounts(paths, scheme, step, aside), nodes, _coin(None)]
 
 
-def _layout(scheme: Scheme) -> str:
-    """Круг, веер повторных переводов между двумя счетами или обычные столбцы."""
+def _layout(view: View, scheme: Scheme) -> str:
+    """Круг, цепочка сверху вниз, веер повторных переводов между двумя счетами или обычные столбцы."""
     if scheme.kind == RING:
         return "ring"
+    if _is_vertical(view):
+        return "vertical"
     return "arcs" if max(_pairs(scheme).values()) > 2 else "columns"
 
 
@@ -153,7 +171,9 @@ def _amounts_aside(view: View, scheme: Scheme, step: int) -> dict[str, str]:
     """В длинном крайнем столбце сумму пишем под номером счёта: у стрелок ей не хватит места."""
     in_column = _columns(view)
     edges = min(in_column), max(in_column)
-    aside = {}
+    aside: dict[str, str] = {}
+    if _is_vertical(view):
+        return aside
     for name, (x, _) in view.positions.items():
         if x not in edges or in_column[x] <= CROWDED:
             continue
@@ -168,6 +188,8 @@ def _amounts_aside(view: View, scheme: Scheme, step: int) -> dict[str, str]:
 def _beside(path: list[Point]) -> str:
     """Место подписи с внешней стороны рисунка, чтобы наклонная стрелка не шла по тексту."""
     rise = path[-1][1] - path[0][1]
+    if path[0][0] == path[-1][0]:
+        return "middle right"
     if abs(rise) < 0.2:
         return "top center"
     is_above = path[SAMPLES // 2][1] >= 0  # середина рисунка всегда на нулевой высоте
@@ -362,6 +384,8 @@ def _captions(
         count = in_column[x]
         if layout == "ring":
             place, has_room = _outside((x, y)), True
+        elif layout == "vertical":
+            place, has_room = "middle right", True
         elif x in (first, last) and (count > 1 or is_fan or layout == "arcs"):
             place, has_room = "middle left" if x == first else "middle right", count <= 2 or not is_crowded
         else:
@@ -371,7 +395,7 @@ def _captions(
         if name in details:
             caption += f"<br>{details[name]}"
         elif has_room and role != roles.ORDINARY:
-            wrapped = _wrap(role, 19 if place == "bottom center" else 14)
+            wrapped = role if layout == "vertical" else _wrap(role, 19 if place == "bottom center" else 14)
             caption += f"<br><span style='color:{MUTED};font-size:11px'>{wrapped}</span>"
         shown.append(caption)
         places.append(place)
@@ -419,7 +443,7 @@ def _edge_hint(data: dict, analysis: Analysis) -> str:
             f"Самый рискованный: {riskiest.id}, {text.moment(riskiest.time)}, оценка {data['score']}")
 
 
-def _wrap(content: str, width: int = 58) -> str:
+def _wrap(content: str, width: int = 44) -> str:
     """Переносит длинную подсказку на новые строки."""
     lines = [""]
     for word in content.split(" "):
@@ -449,7 +473,7 @@ def _fit(figure: go.Figure, view: View, *, above: float = 0.6) -> int:
     return round((top - bottom) * row)
 
 
-def _finish(figure: go.Figure, height: int, controls: Scheme | None = None) -> None:
+def _finish(figure: go.Figure, height: int, controls: Scheme | None = None, stop: str = "") -> None:
     """Общее оформление: без осей, свой шрифт, подсказки на белом."""
     figure.update_xaxes(visible=False)
     figure.update_yaxes(visible=False)
@@ -463,10 +487,10 @@ def _finish(figure: go.Figure, height: int, controls: Scheme | None = None) -> N
     figure.update_traces(unselected={"marker": {"opacity": 0}}, selector={"marker.opacity": 0})
     if controls:
         figure.update_layout(height=height + 126, margin={"t": 54, "b": 72})
-        _add_controls(figure, controls)
+        _add_controls(figure, controls, stop)
 
 
-def _add_controls(figure: go.Figure, scheme: Scheme) -> None:
+def _add_controls(figure: go.Figure, scheme: Scheme, stop: str) -> None:
     """Кнопка «Показать движение денег» и ползунок по шагам."""
     play = {"frame": {"duration": 70, "redraw": True}, "transition": {"duration": 0}, "fromcurrent": False}
     jump = {"mode": "immediate", "frame": {"duration": 0, "redraw": True}, "transition": {"duration": 0}}
@@ -477,7 +501,7 @@ def _add_controls(figure: go.Figure, scheme: Scheme) -> None:
             "bgcolor": PAPER, "bordercolor": ACCENT, "font": {"color": ACCENT, "size": 14},
             "buttons": [
                 {"label": "▶ Показать движение денег", "method": "animate", "args": [None, play]},
-                {"label": "Остановить", "method": "animate", "args": [[None], jump]},
+                {"label": stop, "method": "animate", "args": [[None], jump]},
             ],
         }],
         sliders=[{

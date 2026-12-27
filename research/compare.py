@@ -17,42 +17,10 @@ import pandas as pd
 from sklearn.ensemble import IsolationForest
 
 from trace_lite import analyze, load_transactions, text
-from trace_lite.config import DEFAULT, LEVEL_HIGH
-from trace_lite.ledger import Ledger
-from trace_lite.profiles import build_profiles
-from trace_lite.quality import Labelled, measure
-from trace_lite.schemes.bursts import is_night
-from trace_lite.schemes.structuring import limit_above
+from trace_lite.config import LEVEL_HIGH
+from trace_lite.quality import Labelled, measure, simple_rules
 
 DEMO = Path(__file__).resolve().parent.parent / "data" / "transactions.csv"
-
-
-def simple_rules(month: Labelled) -> set[str]:
-    """Шесть правил из условия кейса. Магазины из правила про многих отправителей исключены."""
-    ledger = Ledger(month.transactions)
-    limits = DEFAULT.thresholds
-    profiles = build_profiles(ledger, limits)
-    usual = month.transactions.groupby("sender_account")["amount"].median()
-    alarms = set()
-    for item in ledger.transfers:
-        is_large = ledger.is_large(item, DEFAULT)
-        arrived = ledger.received_before(item.sender, item.time, timedelta(hours=1))
-        senders = {
-            other.sender for other in ledger.incoming[item.receiver]
-            if abs(other.time - item.time) <= timedelta(hours=limits.fan_in_hours)
-            and not profiles[item.receiver].is_merchant
-        }
-        if (
-            item.amount >= 10 * usual[item.sender]
-            or is_night(item, DEFAULT)
-            or (is_large and (item.sender_age or 0) <= limits.new_account_days)
-            or (is_large and any(
-                other.amount * limits.transit_keep <= item.amount <= other.amount for other in arrived))
-            or len(senders) >= limits.fan_in_senders
-            or limit_above(item.amount, DEFAULT)
-        ):
-            alarms.add(item.id)
-    return alarms
 
 
 def isolation_forest(month: Labelled) -> set[str]:
@@ -81,7 +49,11 @@ def _nearby(items: list, item) -> int:
 def main() -> None:
     """Печатает таблицу сравнения."""
     demo = Labelled(load_transactions(DEMO).transactions, {}, {})
-    methods = {"Простые правила": simple_rules, "Isolation Forest": isolation_forest, "TRACE Lite": None}
+    methods = {
+        "Простые правила": lambda month: simple_rules(month.transactions),
+        "Isolation Forest": isolation_forest,
+        "TRACE Lite": None,
+    }
     print(f"{'':<18}{'точность':>10}{'полнота':>10}{'тревог в демо-файле':>22}")
     for name, detector in methods.items():
         if detector:

@@ -1,4 +1,4 @@
-# Для тестов, проверки стиля и сравнения с Isolation Forest
+# pytest, ruff, Isolation Forest
 -r requirements.txt
 pytest>=8.0,<10
 ruff>=0.14

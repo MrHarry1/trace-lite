@@ -1,4 +1,4 @@
-# Нужен Python 3.11 или новее
+# Python 3.11+
 streamlit>=1.69,<2
 pandas>=2.3,<4
 networkx>=3.3,<4

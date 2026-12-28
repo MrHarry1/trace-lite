@@ -8,6 +8,7 @@
 *Follow the money. Reveal the network. Protect the people.*
 
 Проект команды **InfiniteVoid**. Описание решения с находками и проверкой качества: [PDF на 5 страниц](docs/TRACE-Lite.pdf).
+Показ работы за 2 минуты 45 секунд: [видео на YouTube](https://youtu.be/dzdcRwT7zNo).
 
 ![Сумму раздробили на три перевода и собрали на одном счёте](docs/graph.png)
 
@@ -60,9 +61,16 @@ python3 -m venv .venv
 
 ## results.csv
 
+Windows:
+
 ```
-.venv\Scripts\python -m trace_lite          Windows
-.venv/bin/python -m trace_lite              macOS и Linux
+.venv\Scripts\python -m trace_lite
+```
+
+macOS и Linux:
+
+```
+.venv/bin/python -m trace_lite
 ```
 
 Команда оценивает `data/transactions.csv`, сохраняет `results.csv` в корень и печатает сводку: уровни риска
@@ -187,10 +195,11 @@ data/transactions.csv   демо-файл организаторов
 
 ```
 python -m pip install -r requirements-dev.txt
-python -m pytest                  тесты
-python -m research.compare        сравнение с простыми правилами и Isolation Forest
-python -m research.thresholds     как меняется список, если сдвинуть пороги
+python -m pytest
 ```
+
+Сравнение с простыми правилами и Isolation Forest: `python -m research.compare`.
+Как меняется список, если сдвинуть пороги: `python -m research.thresholds`.
 
 ## Объяснение счёта нейросетью
 

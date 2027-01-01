@@ -1,6 +1,6 @@
 """Граф: направление денег, соседи на 1–2 шага, группы счетов."""
 
-from trace_lite.codes import CHAIN, RING
+from trace_lite.codes import CHAIN, RING, SPLIT_MERGE
 from trace_lite.config import HIGH
 from trace_lite.network import (
     account_view,
@@ -10,7 +10,8 @@ from trace_lite.network import (
     scheme_view,
 )
 from trace_lite.roles import MERCHANT
-from ui.network_figures import account_figure, group_figure, network_figure
+from trace_lite.trial import plots, run
+from ui.network_figures import account_figure, group_figure, network_figure, scheme_figure
 
 
 def test_arrows_go_from_sender_to_receiver(demo):
@@ -78,3 +79,30 @@ def test_arrow_hints_never_take_a_click_from_an_account(demo):
     # на карте всей сети стрелки идут прямо по узлам, там нажатие достаётся меньшей точке
     *_, hints, dots = network_figure(network_view(demo), demo).data
     assert hints.marker.size > dots.marker.size
+
+
+def labels(demo, kind, **values):
+    """Подписи у стрелок и у счетов на рисунке схемы из «Испытания»."""
+    plot = plots(demo)[kind]
+    outcome = run(demo, plot, {**plot.start, **values})
+    figure = scheme_figure(scheme_view(outcome.analysis, outcome.picture), outcome.picture, outcome.analysis)
+    *_, amounts, accounts, _ = figure.data
+    return amounts.text, accounts.text
+
+
+def test_labels_of_a_long_chain_take_two_lines(demo):
+    """Иначе соседние суммы налезают друг на друга."""
+    short, _ = labels(demo, CHAIN, middle=2)
+    long, _ = labels(demo, CHAIN, middle=7)
+    assert len(short) == 3 and not any("<br>" in label for label in short)
+    assert len(long) == 8 and all("<br>" in label for label in long)
+
+
+def test_crowded_arrows_carry_no_amounts(demo):
+    """Когда частей много, суммы стоят у счетов или остаются только в таблице."""
+    arrows, accounts = labels(demo, SPLIT_MERGE, parts=3)
+    assert len(arrows) == 7
+    arrows, accounts = labels(demo, SPLIT_MERGE, parts=4)
+    assert len(arrows) == 1 and sum("₸" in label for label in accounts) == 4
+    arrows, accounts = labels(demo, SPLIT_MERGE, parts=8)
+    assert len(arrows) == 1 and not any("₸" in label for label in accounts)

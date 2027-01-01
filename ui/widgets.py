@@ -137,11 +137,11 @@ def draw(figure: go.Figure, view: View, *, is_big: bool = False, fits_phone: boo
         st.rerun()
 
 
-def draw_case(analysis: Analysis, scheme: Scheme, *, can_open: bool = True) -> None:
+def draw_case(analysis: Analysis, scheme: Scheme, *, can_open: bool = True, is_narrow: bool = False) -> None:
     """Путь денег в одном деле. На телефоне цепочку рисуем сверху вниз, чтобы она поместилась на экран."""
-    view = scheme_view(analysis, scheme)
-    vertical = network_figures.turned(view, scheme) if state.is_phone() else None
-    draw(network_figures.scheme_figure(vertical or view, scheme, analysis), view,
+    view, is_phone = scheme_view(analysis, scheme), state.is_phone()
+    vertical = network_figures.turned(view, scheme) if is_phone else None
+    draw(network_figures.scheme_figure(vertical or view, scheme, analysis, is_narrow=is_narrow or is_phone), view,
          fits_phone=vertical is not None, can_open=can_open)
 
 
@@ -156,8 +156,11 @@ def transfers_table(analysis: Analysis, transfers: Sequence[Transfer]) -> None:
     }))
     st.dataframe(
         with_risk_colors(table, "Риск"), hide_index=True,
-        column_config={
-            "Время": st.column_config.DatetimeColumn(format="DD.MM HH:mm"),
-            "Сумма, ₸": st.column_config.NumberColumn(format="localized"),
-            "Главная причина": st.column_config.TextColumn(width="large"),
+        column_config={  # номера и суммы занимают немного места, остальное достаётся причине
+            "Риск": st.column_config.NumberColumn(width=60), "Операция": st.column_config.TextColumn(width=90),
+            "Время": st.column_config.DatetimeColumn(format="DD.MM HH:mm", width=105),
+            "Отправитель": st.column_config.TextColumn(width=105),
+            "Получатель": st.column_config.TextColumn(width=105),
+            "Сумма, ₸": st.column_config.NumberColumn(format="localized", width=95),
+            "Главная причина": st.column_config.TextColumn(width=600),
         })

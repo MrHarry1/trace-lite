@@ -155,8 +155,9 @@ def honest_people(stories: list[Story]) -> None:
         "Что говорит система": [story.found.reasons[0] for story in stories],
     })
     st.dataframe(with_risk_colors(table, "Риск"), hide_index=True, column_config={
-        "Что произошло": st.column_config.TextColumn(width="large"),
-        "Что говорит система": st.column_config.TextColumn(width="large"),
+        "Риск": st.column_config.NumberColumn(width=60), "История": st.column_config.TextColumn(width=130),
+        "Что произошло": st.column_config.TextColumn(width=370),
+        "Что говорит система": st.column_config.TextColumn(width=600),
     })
 
 
@@ -177,7 +178,7 @@ with left:
 outcome, seconds = hide(plot.kind, values, seed)
 with right:
     answer(plot, values, outcome)
-    draw_case(outcome.analysis, outcome.picture, can_open=False)
+    draw_case(outcome.analysis, outcome.picture, can_open=False, is_narrow=True)
     with st.container(horizontal=True):
         if st.button("Спрятать на других счетах", icon=":material/shuffle:"):
             st.session_state["trial_seed"] += 1

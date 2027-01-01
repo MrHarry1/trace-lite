@@ -9,6 +9,7 @@ import streamlit as st
 from trace_lite import codes, text
 from trace_lite.analysis import Analysis
 from trace_lite.config import DEFAULT, LEVEL_HIGH, LEVEL_MEDIUM
+from trace_lite.quality import Quality
 from trace_lite.scoring import Assessment, Signal, combine
 from ui import charts, state, style
 from ui.widgets import numbers_table
@@ -37,7 +38,7 @@ def formula(analysis: Analysis) -> None:
         analysis.transfers.items(), key=lambda pair: (len(pair[1].signals) > 1, pair[1].score))
     item = analysis.ledger.by_id[item_id]
     style.lead("У каждого признака есть вес. Он показывает, какую долю оставшегося пути до 100 проходит признак. "
-               "Один сильный признак сразу даёт высокий риск, а несколько слабых до него не доходят.")
+               "Один сильный признак сразу даёт высокий риск, а одних мелких признаков для него мало.")
     if not found.signals:
         return
     with st.container(key="numbers_steps"):
@@ -66,7 +67,7 @@ def decimal(value: float) -> str:
 
 def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
     """Код признака, условие словами и вес. Числа берутся из настроек, по которым считается оценка."""
-    large = text.money(analysis.ledger.median_amount * LIMITS.large_vs_median)
+    large = text.money(analysis.ledger.large_from(LIMITS))
     near = percent(LIMITS.near_limit_share)
     steps_up = ", ".join(f"{step:.0f}" for step in LIMITS.amount_steps)
     return [
@@ -77,26 +78,28 @@ def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
         (codes.RING, f"Деньги обошли от 3 до {LIMITS.ring_max_steps} счетов и вернулись отправителю. Каждый следующий "
                      f"перевод сделан не позже чем через {LIMITS.ring_hours} часа после предыдущего, на каждом шаге "
                      f"сохранилось не меньше {percent(LIMITS.ring_keep)}", weight(WEIGHTS.ring)),
-        (codes.FAN_IN, f"От {LIMITS.fan_in_senders} отправителей за {LIMITS.fan_in_hours} часов, и не позже суток "
-                       f"после последнего перевода ушло не меньше {percent(LIMITS.cash_out_share)} собранного. "
+        (codes.FAN_IN, f"От {LIMITS.fan_in_senders} отправителей за {LIMITS.fan_in_hours} часов, ни один не дал больше "
+                       "половины, и не позже суток после последнего перевода ушло не меньше "
+                       f"{percent(LIMITS.cash_out_share)} собранного. "
                        "Вывод, начатый ещё во время сбора, тоже считается. Если ушло от "
                        f"{percent(LIMITS.cash_out_begun)} до {percent(LIMITS.cash_out_share)}, вес "
                        f"{weight(WEIGHTS.collection_waiting)}", weight(WEIGHTS.fan_in)),
         (codes.STRUCTURING, f"От {LIMITS.series_min} переводов за сутки, каждый до {near} ниже круглого порога",
          weight(WEIGHTS.structuring)),
         (codes.NIGHT_BURST, f"Ночью подряд от {LIMITS.night_burst_min} получателей, пауза до "
-                            f"{LIMITS.burst_gap_minutes} минут", weight(WEIGHTS.night_burst)),
+                            f"{LIMITS.burst_gap_minutes} минут. Или от {LIMITS.night_purchases_min} покупок в "
+                            f"магазинах, вместе от {large}", weight(WEIGHTS.night_burst)),
         (codes.AMOUNT, f"Сумма в {steps_up} раз выше обычной для счёта. Обычная сумма: медиана остальных операций "
                        "отправителя без операций того же дела, а если их меньше "
                        f"{LIMITS.own_history_min}, медиана файла. Для покупки в магазине вес "
                        f"{weight(WEIGHTS.amount_to_merchant)}", weight(WEIGHTS.amount)),
         (codes.TWO_CITIES, f"Между двумя платежами пришлось бы двигаться быстрее {LIMITS.max_speed_kmh:.0f} км/ч. "
-                           "Без других признаков выше 69 не поднимает",
+                           "Без признаков поведения выше 69 не поднимает",
          weight((WEIGHTS.two_cities_online, WEIGHTS.two_cities))),
         (codes.DAY_BURST, f"Днём подряд от {LIMITS.day_burst_min} получателей", weight(WEIGHTS.day_burst)),
         (codes.COLLECTION, "Много отправителей, но за сутки после сбора дальше ушло меньше половины",
          weight((WEIGHTS.collection_equal, WEIGHTS.collection_waiting))),
-        (codes.NEW_ACCOUNT, f"Счёту до {LIMITS.new_account_days} дней, а сумма от {large}. Без других признаков "
+        (codes.NEW_ACCOUNT, f"Счёту до {LIMITS.new_account_days} дней, а сумма от {large}. Без признаков поведения "
                             "выше 69 не поднимает", weight(WEIGHTS.new_account)),
         (codes.NEW_RECIPIENT, f"Первый перевод получателю, и сумма сразу от {LIMITS.amount_steps[1]:.0f} обычных",
          weight(WEIGHTS.new_recipient)),
@@ -114,8 +117,9 @@ def features(analysis: Analysis) -> None:
             (codes.NAMES[code], condition, value, "наша" if code in codes.OWN_IDEAS else "", fired[code])
             for code, condition, value in rules(analysis)
         ], columns=["Признак", "Когда срабатывает", "Вес", "Чья идея", "Операций"]).set_index("Признак"))
-    style.note(f"Признака с весом от {weight(LEVEL_HIGH / 100)} достаточно для высокого риска. "
-               "Все пороги и веса лежат в одном файле trace_lite/config.py.")
+    style.note(f"Признака с весом от {weight(LEVEL_HIGH / 100)} достаточно для высокого риска, поэтому схемы весят "
+               "больше. Точное число здесь не решает: мы давали всем схемам общий вес от 0,70 до 0,95, и список из "
+               "102 операций не менялся. Все пороги и веса лежат в одном файле trace_lite/config.py.")
 
 
 def small_signs() -> None:
@@ -128,8 +132,9 @@ def small_signs() -> None:
              "Ночью платят и честные люди. На наших проверочных месяцах почти 800 операций имели только один "
              "мелкий признак, и ни одна из них не была подозрительной."),
             ("Вместе они тоже остаются в низком риске.",
-             f"Все четыре сразу дают {together(SMALL)} баллов, а средний риск начинается с {LEVEL_MEDIUM}. "
-             "Поэтому больше веса им дать нельзя: прибавьте любому из них 0,05, и граница будет пройдена."),
+             f"Общий вклад всех четырёх не больше {together(SMALL)} баллов, а средний риск начинается с "
+             f"{LEVEL_MEDIUM}. Поэтому больше веса им дать нельзя: прибавьте любому из них 0,05, и граница будет "
+             "пройдена."),
             ("Они уточняют порядок.",
              f"Если сумма в 10 раз выше обычной, оценка {together(WEIGHTS.amount[3:4])}. Если это ещё и ночной "
              f"перевод новому получателю, то {together((WEIGHTS.amount[3], WEIGHTS.night, WEIGHTS.new_recipient))}, "
@@ -160,8 +165,8 @@ IDEAS = {
     codes.RING: (
         "Сумма обошла несколько счетов и вернулась к отправителю. Платить за товар таким путём незачем, "
         "а вот создать видимость оборота или запутать след можно.",
-        "Простые правила видят отдельные крупные переводы. Они не замечают, что деньги вернулись: паузы здесь "
-        "длиннее часа, счета старые, время дневное."),
+        "Простые правила видят каждый перевод отдельно и не замечают, что деньги вернулись. К тому же паузы здесь "
+        "доходят до нескольких часов, а счета старые."),
     codes.SPLIT_MERGE: (
         "Сумму раздробили, провели через разные счета и снова собрали на одном. Честному переводу такой путь "
         "не нужен: он прячет размер суммы.",
@@ -208,8 +213,11 @@ def borders() -> None:
             ("Насколько суммы в серии ниже круглого порога", "серий нет", "0,1–1,4%", percent(LIMITS.near_limit_share)),
             ("Пауза между ночными переводами", "серий нет", "до 5 минут", f"{LIMITS.burst_gap_minutes} минут"),
         ], columns=["Что измерили", "Обычные счета", "Найденные схемы", "Наша граница"]).set_index("Что измерили"))
-    style.note("Потом мы сдвинули 28 порогов по одному, всего 83 раза. Список из 102 операций изменился 4 раза и терял "
+    style.note("Потом мы сдвинули 30 порогов по одному, всего 87 раз. Список из 102 операций изменился 4 раза и терял "
                "не больше 3 операций. Повторить проверку: python -m research.thresholds")
+    if st.button("Сдвинуть пороги самому", icon=":material/tune:"):
+        state.show_thresholds()
+        st.switch_page("ui/pages/trial.py")
 
 
 # --- Качество -----------------------------------------------------------------------------------
@@ -238,6 +246,28 @@ def quality() -> None:
         st.markdown("**Кого система подозревала зря**")
         st.table(measured.false_alarms.set_axis(["Что было на самом деле", "Тревог"], axis="columns")
                  .set_index("Что было на самом деле"))
+    rare_fraud(measured)
+
+
+def rare_fraud(measured: Quality) -> None:
+    """Как изменится доля верных тревог, если обмана намного меньше, чем в наших месяцах."""
+    left, right = st.columns([3, 2], gap="large", vertical_alignment="bottom")
+    share = measured.suspicious / measured.operations
+    with left:
+        st.markdown("**А если обмана в файле намного меньше?**")
+        numbers_table("rare", ("Подозрительных операций в файле", "Тревог на 1000 операций", "Из 100 тревог верны"), [
+            (name, decimal(alarms), decimal(100 * right))
+            for name, (right, alarms) in (
+                (f"{percent(share)}, как в наших месяцах", measured.if_fraud_is(share)),
+                ("1%", measured.if_fraud_is(0.01)),
+                ("0,1%", measured.if_fraud_is(0.001)),
+            )
+        ])
+    with right:
+        style.paragraphs([(
+            f"Из 1000 честных операций система зря подозревает {decimal(1000 * measured.false_rate)}.",
+            "Чем реже обман, тем больше среди тревог честных людей. Поэтому тревога означает только «проверить». "
+            "Зато проверять приходится несколько операций из тысячи, а не весь файл.")])
 
 
 # --- Ограничения и этика ------------------------------------------------------------------------
@@ -253,10 +283,14 @@ def boundaries() -> None:
             "Для системы это цепочка с посредником.\n"
             "- **Машина.** Человек купил её у частного лица. Сумма в сотни раз выше обычной, и по одному "
             "переводу честную покупку от обмана не отличить.\n"
-            "- **Медленный сбор.** Если деньги вывели позже чем через сутки, оценка останется средней. "
-            f"Сбор меньше чем с {LIMITS.fan_in_senders} человек система не заметит.\n"
+            "- **Медленный сбор.** Если деньги вывели позже чем через сутки, система не увидит быстрого вывода, и "
+            f"оценка может остаться средней. Сбор меньше чем с {LIMITS.fan_in_senders} человек она не заметит.\n"
             "- **Части среди посторонних переводов.** Если деньги ушли частями, а чужих переводов в тот же час больше "
-            f"{percent(LIMITS.transit_strangers)} суммы, состав цепочки остаётся предположением, и оценка средняя.\n"
+            f"{percent(LIMITS.transit_strangers)} суммы, состав цепочки остаётся предположением, и оценка может "
+            "остаться средней.\n"
+            "- **Чужой перевод почти на ту же сумму.** Если он прошёл через посредника в тот же час, система может "
+            "принять его за продолжение цепочки. Рядом с тысячей спрятанных схем высокий риск по ошибке получили "
+            "3,6% посторонних переводов.\n"
             "- **Два города при обычных суммах** останутся в среднем риске: одной скорости мало, чтобы подозревать "
             "человека. Такие дела собраны в разделе «Уточнить».")
     with right:
@@ -264,9 +298,10 @@ def boundaries() -> None:
         st.markdown(
             "- Не блокирует счета и не называет людей виновными. Аналитик может только отметить дело для проверки.\n"
             "- Не судит по городу, каналу и возрасту счёта: без признаков поведения они не поднимают оценку выше 69.\n"
-            "- Не ставит высокий риск тем, кто мог пострадать, только за участие в схеме: их стоит предупредить.\n"
-            "- Не работает с именами и картами, только с условными номерами счетов. В нейросеть уходят "
-            "одни признаки, и даже эти номера заменены.")
+            "- Не ставит высокий риск тем, кто мог пострадать, только за то, что через них прошла схема. Если счёт "
+            "отправил необычную сумму, риск высокий, но рядом стоит пояснение: владельца сначала стоит предупредить.\n"
+            "- Не работает с именами и картами, только с условными номерами счетов. В нейросеть уходят посчитанные "
+            "признаки и несколько операций счёта, а номера в них заменены.")
 
 
 file = state.opened_or_demo()

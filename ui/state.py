@@ -21,6 +21,7 @@ DEMO = ROOT / "data" / "transactions.csv"
 MARKS = ROOT / "marks"  # только на этом компьютере, в репозиторий не попадает
 MARKED = "Отмеченные"  # раздел со списком отметок на странице «Риски»
 IN_PROGRESS = "проверяется"  # итог отметки, пока аналитик не ответил, подтвердилось ли подозрение
+THRESHOLDS = "Сдвинуть пороги"  # вторая часть страницы «Испытание»
 TRIAL_FILE = "испытание.csv"  # файл, в который страница «Испытание» спрятала схему
 OF_ONE_FILE = (  # всё, что относится к открытому файлу и не должно достаться следующему
     "file", "error", "case", "account", "group", "marks", "marks_error", "unsaved", "drafts", "shown", "before_trial",
@@ -235,6 +236,11 @@ def marks_table(analysis: Analysis) -> pd.DataFrame:
 def show_marks() -> None:
     """Выбирает список отметок, который откроет страница «Риски»."""
     st.session_state["risk_section"] = MARKED
+
+
+def show_thresholds() -> None:
+    """Выбирает ползунки порогов, которые откроет страница «Испытание»."""
+    st.session_state["trial_part"] = THRESHOLDS
 
 
 def show_case(case_id: str) -> None:

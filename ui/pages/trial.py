@@ -4,7 +4,7 @@ import streamlit as st
 
 from ui import hiding, shifting, state
 
-PARTS = {"Спрятать схему": hiding.show, "Сдвинуть пороги": shifting.show}
+PARTS = {"Спрятать схему": hiding.show, state.THRESHOLDS: shifting.show}
 
 st.title("Испытайте систему сами")
 part = st.segmented_control("Что сделать", list(PARTS), label_visibility="collapsed",

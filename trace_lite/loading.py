@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from trace_lite.cities import city_name
+
 COLUMNS = {
     "transaction_id": "номер операции",
     "timestamp": "дата и время",
@@ -31,7 +33,7 @@ MAX_AGE_DAYS = 36_500  # сто лет: больший возраст счёта
 
 DATE_FORMATS = (
     "%d.%m.%Y %H:%M:%S", "%d.%m.%Y %H:%M", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M",
-    "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M",
+    "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M",
 )
 ISO_DATE = r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?"
 TIME_ZONE = r"(:\d{2}(?:\.\d+)?)\s*(?:Z|[+-]\d{2}(?::?\d{2})?)$"
@@ -102,7 +104,7 @@ def _split_rows(text: str) -> tuple[pd.DataFrame, list[int]]:
     names = [name.lower().replace(" ", "_") for name in cells[0][1]]
     body = cells[1:]
     width = len(names)
-    too_long = [line for line, row in body if len(row) > width]
+    too_long = [line for line, row in body if any(row[width:])]  # пустые ячейки в конце не мешают
     table = pd.DataFrame(
         [row[:width] + [""] * (width - len(row)) for _, row in body], columns=names, dtype=object
     )
@@ -152,7 +154,7 @@ def _check_rows(table: pd.DataFrame, too_long: list[int]) -> Loaded:
     clean["receiver_account"] = table["receiver_account"].astype(str)
     clean["amount"] = table["amount"].map(_parse_amount).astype(float)
     clean["channel"] = table["channel"].astype(str).str.lower().replace("", UNKNOWN)
-    clean["city"] = table["city"].astype(str).replace("", UNKNOWN)
+    clean["city"] = table["city"].astype(str).replace("", UNKNOWN).map(city_name)
     age = pd.to_numeric(table["sender_account_age_days"], errors="coerce")
     clean["sender_account_age_days"] = age.where(age.between(0, MAX_AGE_DAYS)).astype(float)
 
@@ -189,12 +191,17 @@ def _parse_dates(values: pd.Series) -> pd.Series:
 
     Часовой пояс отбрасывается: для признака «ночь» важно местное время операции.
     Дата без времени не подходит: по ней нельзя проверить ни ночь, ни паузы между переводами.
+    Английский Excel пишет месяц впереди: 11/14/2026. Порядок узнаём по всему столбцу.
     """
     local = values.astype(str).str.replace(TIME_ZONE, r"\1", regex=True)
     parsed = pd.to_datetime(local.where(local.str.fullmatch(ISO_DATE)), format="ISO8601", errors="coerce")
+    first_two = local.str.extract(r"^(\d{1,2})/(\d{1,2})/\d{4}").astype(float)
+    is_month_first = (first_two[1] > 12).any() and not (first_two[0] > 12).any()
     for date_format in DATE_FORMATS:
         if not parsed.isna().any():
             break
+        if is_month_first:
+            date_format = date_format.replace("%d/%m/", "%m/%d/")
         parsed = parsed.fillna(pd.to_datetime(local, format=date_format, errors="coerce"))
     return parsed.where(parsed.dt.year.between(2000, 2100))
 

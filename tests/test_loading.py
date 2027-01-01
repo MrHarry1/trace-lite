@@ -84,6 +84,31 @@ def test_dates_keep_local_time(written):
     assert str(loaded.transactions.iloc[0]["timestamp"]) == "2026-11-14 03:12:00"
 
 
+def test_english_excel_writes_the_month_first():
+    """Месяц узнаём по всему столбцу: строка 11/14 подсказывает, как читать строку 11/2."""
+    rows = [ROW.replace("T1", f"T{number}").replace("2026-11-14 03:12:45", written)
+            for number, written in enumerate(("11/2/2026 0:25", "11/14/2026 3:12"))]
+    times = load_transactions("\n".join([HEADER, *rows]).encode()).transactions["timestamp"]
+    assert [str(time) for time in times] == ["2026-11-02 00:25:00", "2026-11-14 03:12:00"]
+
+
+@pytest.mark.parametrize("written", ["Алматы", "алматы", " г. Алматы", "Almaty", "ALMATY", "Алма-Ата"])
+def test_city_may_be_written_in_different_ways(written):
+    loaded = load_transactions(f"{HEADER}\n{ROW.replace('Актобе', written)}".encode())
+    assert loaded.transactions.iloc[0]["city"] == "Алматы"
+
+
+def test_unknown_city_stays_as_it_is():
+    loaded = load_transactions(f"{HEADER}\n{ROW.replace('Актобе', 'Париж')}".encode())
+    assert loaded.transactions.iloc[0]["city"] == "Париж"
+
+
+def test_empty_cells_at_the_end_of_a_row_do_no_harm():
+    loaded = load_transactions(f"{HEADER}\n{ROW},,\n".encode())
+    assert len(loaded.transactions) == 1
+    assert loaded.problems.empty
+
+
 @pytest.mark.parametrize(("row", "reason"), [
     (",2026-11-14 03:12,A1,A2,5000,mobile,Актобе,10", "нет номера операции"),
     (ROW, "номер операции повторяется"),

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from trace_lite.analysis import Analysis
-from trace_lite.schemes.two_cities import CITIES, distance_km
+from trace_lite.cities import CITIES, distance_km
 from trace_lite.scoring import Assessment
 from trace_lite.trial import Stage, check
 

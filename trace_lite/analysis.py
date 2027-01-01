@@ -90,7 +90,7 @@ def _single_amount(
 ) -> Scheme:
     amount, versus = text.money(item.amount), features.versus_usual(item)
     payers = text.plural(receiver.payers, "счёт", "счёта", "счетов")
-    hint = (f"Получатель похож на магазин: ему платили {payers}. Вероятнее всего, это покупка."
+    hint = (f"Получатель похож на магазин: ему платили {payers}."
             if receiver.is_merchant else "Схемы вокруг не видно, стоит уточнить цель перевода.")
     return Scheme(
         kind=AMOUNT,

@@ -114,7 +114,7 @@ def operations(analysis: Analysis) -> None:
         style.note("Нажмите на строку, чтобы увидеть разбор оценки.")
         table = shortened(table)
         picked = st.dataframe(
-            with_risk_colors(table, "risk_score"), hide_index=True, height=620, key="operations_table",
+            with_risk_colors(table, "risk_score", "amount"), hide_index=True, height=620, key="operations_table",
             on_select="rerun", selection_mode="single-cell",
             column_order=["risk_score", "transaction_id", "timestamp", "sender_account", "receiver_account",
                           "amount", "reasons"],
@@ -122,7 +122,7 @@ def operations(analysis: Analysis) -> None:
                 "risk_score": st.column_config.NumberColumn("Риск"), "transaction_id": "Операция",
                 "timestamp": st.column_config.DatetimeColumn("Время", format="DD.MM HH:mm"),
                 "sender_account": "Отправитель", "receiver_account": "Получатель",
-                "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
+                "amount": st.column_config.NumberColumn("Сумма, ₸"),
                 "reasons": st.column_config.TextColumn("Причины", width="large"),
             })
     with right:
@@ -171,13 +171,14 @@ def accounts(analysis: Analysis) -> None:
         style.note("Нажмите на строку, чтобы увидеть причины оценки.")
         table = shortened(table)
         picked = st.dataframe(
-            with_risk_colors(table, "risk_score"), hide_index=True, height=620, key="accounts_table",
+            with_risk_colors(table, "risk_score", "received", "sent"), hide_index=True, height=620,
+            key="accounts_table",
             on_select="rerun", selection_mode="single-cell",
             column_order=["risk_score", "account", "role", "received", "sent", "transfers", "reasons"],
             column_config={
                 "risk_score": st.column_config.NumberColumn("Риск"), "account": "Счёт", "role": "Роль",
-                "received": st.column_config.NumberColumn("Получил, ₸", format="localized"),
-                "sent": st.column_config.NumberColumn("Отправил, ₸", format="localized"),
+                "received": st.column_config.NumberColumn("Получил, ₸"),
+                "sent": st.column_config.NumberColumn("Отправил, ₸"),
                 "transfers": "Операций", "reasons": st.column_config.TextColumn("Причины", width="large"),
             })
     with right:
@@ -215,7 +216,7 @@ def filtered(table: pd.DataFrame, columns: list[str], key: str) -> pd.DataFrame:
 
 def marked(analysis: Analysis) -> None:
     """Журнал того, что аналитик решил проверить, и разбор выбранной строки."""
-    table = state.marks_table()
+    table = state.marks_table(analysis)
     if table.empty:
         st.info("Пока ничего не отмечено. Нажмите «Отметить для проверки» у дела, операции или счёта. "
                 "Отметки останутся и после перезапуска.")
@@ -226,13 +227,13 @@ def marked(analysis: Analysis) -> None:
                    "чтобы продолжить проверку.")
         picked = st.dataframe(
             with_risk_colors(table, "оценка"), hide_index=True, key="marks_table", on_select="rerun",
-            selection_mode="single-cell", column_order=["оценка", "номер", "что", "почему", "отмечено"],
+            selection_mode="single-cell", column_order=["оценка", "что", "почему", "отмечено"],
             column_config={
-                "номер": "Номер", "что": "Что это", "оценка": st.column_config.NumberColumn("Оценка"),
+                "что": "Что отмечено", "оценка": st.column_config.NumberColumn("Оценка"),
                 "почему": st.column_config.TextColumn("Почему", width="large"),
                 "отмечено": st.column_config.DatetimeColumn("Отмечено", format="DD.MM.YYYY HH:mm")})
-        st.download_button("Скачать список", table.to_csv(index=False).encode("utf-8-sig"), "trace-lite-marks.csv",
-                           "text/csv", icon=":material/download:", on_click="ignore")
+        st.download_button("Скачать список", table.drop(columns="номер").to_csv(index=False).encode("utf-8-sig"),
+                           "trace-lite-marks.csv", "text/csv", icon=":material/download:", on_click="ignore")
     with right:
         details(analysis, clicked_row(picked, table)["номер"])
 

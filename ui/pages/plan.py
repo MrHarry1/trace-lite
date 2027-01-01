@@ -107,13 +107,12 @@ def queue(plan: Plan) -> None:
     })
     gray = table.columns.drop("Риск")
     picked = st.dataframe(
-        with_risk_colors(table, "Риск").apply(
+        with_risk_colors(table, "Риск", "Сумма, ₸").apply(
             lambda row: ["" if is_done[row.name] else f"color: {style.MUTED}"] * len(row), axis=1, subset=gray),
         hide_index=True, key="plan_table", height=min(620, 38 + 35 * len(table)),
         on_select="rerun", selection_mode="single-cell",
         column_config={
             "Успеете": st.column_config.TextColumn(width="small"),
-            "Сумма, ₸": st.column_config.NumberColumn(format="localized"),
             "Что случилось": st.column_config.TextColumn(width="large"),
         })
     if picked.selection.cells:

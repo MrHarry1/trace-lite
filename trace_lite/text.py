@@ -34,6 +34,12 @@ def money(value: float) -> str:
     return f"{number(value)}{NBSP}₸"
 
 
+def amount(value: float) -> str:
+    """Сумма в колонке таблицы: 752 000, а если есть тиыны, то 752 000,50."""
+    whole, rest = f"{value:,.2f}".replace(",", NBSP).split(".")
+    return whole if rest == "00" else f"{whole},{rest}"
+
+
 def money_short(value: float) -> str:
     """Короткая сумма для крупных показателей и подписей: 52,6 млн ₸."""
     for limit, unit in ((1e9, "млрд"), (1e6, "млн")):

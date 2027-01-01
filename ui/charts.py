@@ -92,12 +92,13 @@ def plan_figure(plans: dict[str, Plan], chosen: str) -> go.Figure:
     return _finish(figure, 330)
 
 
-def quality_figure(by_kind: pd.DataFrame) -> go.Figure:
-    """Какую долю операций каждой схемы система нашла."""
+def quality_figure(by_kind: pd.DataFrame, *, is_phone: bool = False) -> go.Figure:
+    """Какую долю операций каждой схемы система нашла. На телефоне места хватает только на проценты."""
     table = by_kind.iloc[::-1]
     figure = go.Figure(go.Bar(
         x=table["полнота"], y=table["схема"], orientation="h", marker={"color": "#00788C"}, width=0.55,
-        text=[f"{text.percent(row.полнота)}, {row.найдено} из {row.операций}" for row in table.itertuples()],
+        text=[text.percent(row.полнота) + ("" if is_phone else f", {row.найдено} из {row.операций}")
+              for row in table.itertuples()],
         textposition="outside", textfont={"size": 13, "color": INK}, cliponaxis=False, hoverinfo="skip"))
     figure.update_xaxes(range=[0, 1.42], visible=False)
     _finish(figure, 60 + 34 * len(table))

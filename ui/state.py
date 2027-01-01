@@ -155,12 +155,15 @@ def toggle_mark(item: str, kind: str, score: int, reason: str) -> None:
             marks()[item] = mark
 
 
-def marks_table() -> pd.DataFrame:
-    """Журнал отметок для показа и выгрузки."""
-    return pd.DataFrame(
-        [(item, mark.kind, mark.score, mark.reason, mark.time) for item, mark in marks().items()],
-        columns=["номер", "что", "оценка", "почему", "отмечено"],
-    )
+def marks_table(analysis: Analysis) -> pd.DataFrame:
+    """Журнал отметок для показа и выгрузки. Номер дела технический, поэтому вместо него название и операции."""
+    schemes, rows = {scheme.id: scheme for scheme in analysis.schemes}, []
+    for item, mark in marks().items():
+        scheme, kind = schemes.get(item), mark.kind.capitalize()
+        name = f"{kind}: {scheme.name}" if scheme else f"{kind} {item}"
+        transfers = [one.id for one in scheme.transfers] if scheme else [item] if item in analysis.transfers else []
+        rows.append((item, name, mark.score, mark.reason, ", ".join(transfers), mark.time))
+    return pd.DataFrame(rows, columns=["номер", "что", "оценка", "почему", "операции", "отмечено"])
 
 
 def show_marks() -> None:

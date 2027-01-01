@@ -194,8 +194,10 @@ def test_marks_are_there_after_a_restart(opened):
         button = opened.button(key=mark) if mark else next(
             button for button in opened.button if button.label == "Отметить для проверки")
         button.click().run()
-    marked = section(opened, "Отмеченные").dataframe[0].value["номер"].tolist()
-    assert len(marked) == 3
+    table = section(opened, "Отмеченные").dataframe[0].value
+    assert table["что"].tolist() == ["Дело: Цепочка посредников", "Операция T000433", "Счёт ACC0188"]
+    assert table["операции"].tolist() == ["T000433, T000435, T000437, T000438", "T000433", ""]
+    marked = table["номер"].tolist()
 
     again = upload(start(), "копия.csv", DEMO.read_bytes())
     next(button for button in again.button if button.label == "Продолжить с отметок: 3").click().run()

@@ -9,6 +9,7 @@ from trace_lite import text
 from trace_lite.config import HIGH
 from trace_lite.loading import COLUMNS
 from ui import charts, state, style
+from ui.widgets import shortened, spaced
 
 EXAMPLE = "T000433"  # с этой операции начинается дело, которое стоит в демо-файле первым
 
@@ -91,12 +92,13 @@ def overview(file: state.Opened) -> None:
     st.plotly_chart(charts.days_figure(table), theme=None, config={"displayModeBar": False}, key="days")
     st.subheader("Все операции файла")
     st.dataframe(
-        table[list(COLUMNS)], hide_index=True, height=420,
+        spaced(shortened(table[list(COLUMNS)], "Остальные можно найти поиском на странице «Риски»."), "amount"),
+        hide_index=True, height=420,
         column_config={
             "transaction_id": "Операция",
             "timestamp": st.column_config.DatetimeColumn("Время", format="DD.MM.YYYY HH:mm"),
             "sender_account": "Отправитель", "receiver_account": "Получатель",
-            "amount": st.column_config.NumberColumn("Сумма, ₸", format="localized"),
+            "amount": st.column_config.NumberColumn("Сумма, ₸"),
             "channel": "Канал", "city": "Город",
             "sender_account_age_days": st.column_config.NumberColumn("Возраст счёта, дней", format="%d"),
         })

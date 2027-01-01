@@ -115,6 +115,22 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 [class*="st-key-numbers"] :is(th, td):not(:first-child) {{ text-align: right !important; }}
 @media (max-width: 640px) {{
   [class*="st-key-numbers"] :is(th, td) {{ font-size: 0.75rem; padding: 0.4rem 0.25rem !important; }}
+  /* Широкие таблицы страницы «Метод»: строка превращается в карточку, под названием условие или три числа. */
+  :is(.st-key-rules, .st-key-borders) thead {{ display: none; }}
+  :is(.st-key-rules, .st-key-borders) tr {{ display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1rem;
+    padding: 0.6rem 0.75rem; border-bottom: 1px solid {LINE}; }}
+  :is(.st-key-rules, .st-key-borders) tr:last-child {{ border-bottom: 0; }}
+  :is(.st-key-rules, .st-key-borders) :is(th, td) {{ border: 0 !important; padding: 0 !important; }}
+  :is(.st-key-rules, .st-key-borders) th {{ color: {INK} !important; font-weight: 600 !important; }}
+  .st-key-rules td:nth-of-type(1) {{ grid-area: 2 / 1 / 3 / 3; }}
+  .st-key-rules td:nth-of-type(2) {{ grid-area: 1 / 2; }}
+  .st-key-rules td:nth-of-type(n + 3) {{ display: none; }}
+  .st-key-borders tr {{ grid-template-columns: repeat(3, 1fr); }}
+  .st-key-borders th {{ grid-column: 1 / -1; }}
+  .st-key-borders td::before {{ display: block; color: {MUTED}; font-size: 0.75rem; }}
+  .st-key-borders td:nth-of-type(1)::before {{ content: "обычные счета"; }}
+  .st-key-borders td:nth-of-type(2)::before {{ content: "найденные схемы"; }}
+  .st-key-borders td:nth-of-type(3)::before {{ content: "наша граница"; }}
 }}
 
 .t-foot {{ border-top: 1px solid {LINE}; margin-top: 2.5rem; padding-top: 0.9rem; color: {MUTED};

@@ -40,7 +40,8 @@ def formula(analysis: Analysis) -> None:
                "Один сильный признак сразу даёт высокий риск, а несколько слабых до него не доходят.")
     if not found.signals:
         return
-    st.table(steps(found).style.hide(axis="index"))
+    with st.container(key="numbers_steps"):
+        st.table(steps(found).style.hide(axis="index"))
     style.note(f"Пример из открытого файла: операция {item_id}, {text.money(item.amount)}. "
                f"После округления получилось {found.score}.")
 
@@ -108,10 +109,11 @@ def features(analysis: Analysis) -> None:
     """Все признаки, их условия, веса и сколько раз они сработали."""
     fired = Counter(signal.code for found in analysis.transfers.values() for signal in found.signals)
     st.subheader("Какие признаки мы ищем")
-    st.table(pd.DataFrame([
-        (codes.NAMES[code], condition, value, "наша" if code in codes.OWN_IDEAS else "", fired[code])
-        for code, condition, value in rules(analysis)
-    ], columns=["Признак", "Когда срабатывает", "Вес", "Чья идея", "Операций"]).set_index("Признак"))
+    with st.container(key="rules"):
+        st.table(pd.DataFrame([
+            (codes.NAMES[code], condition, value, "наша" if code in codes.OWN_IDEAS else "", fired[code])
+            for code, condition, value in rules(analysis)
+        ], columns=["Признак", "Когда срабатывает", "Вес", "Чья идея", "Операций"]).set_index("Признак"))
     style.note(f"Признака с весом от {weight(LEVEL_HIGH / 100)} достаточно для высокого риска. "
                "Все пороги и веса лежат в одном файле trace_lite/config.py.")
 
@@ -197,14 +199,15 @@ def borders() -> None:
     st.subheader("Почему границы стоят именно здесь")
     style.lead("Мы измерили, как ведут себя обычные счета демо-файла, и поставили каждую границу "
                "в пустом промежутке между обычным и необычным.")
-    st.table(pd.DataFrame([
-        ("Во сколько раз сумма выше обычной для счёта", "до 6,8", "от 12,7", f"{LIMITS.amount_steps[3]:.0f}"),
-        ("Сколько человек платят счёту за двое суток", "до 3", "11", str(LIMITS.fan_in_senders)),
-        ("Сколько минут посредник держит деньги", "так не делают", "до 37", str(LIMITS.transit_minutes)),
-        ("Сколько посредник оставляет себе", "так не делают", "до 6%", percent(1 - LIMITS.transit_keep)),
-        ("Насколько суммы в серии ниже круглого порога", "серий нет", "0,1–1,4%", percent(LIMITS.near_limit_share)),
-        ("Пауза между ночными переводами", "серий нет", "до 5 минут", f"{LIMITS.burst_gap_minutes} минут"),
-    ], columns=["Что измерили", "Обычные счета", "Найденные схемы", "Наша граница"]).set_index("Что измерили"))
+    with st.container(key="borders"):
+        st.table(pd.DataFrame([
+            ("Во сколько раз сумма выше обычной для счёта", "до 6,8", "от 12,7", f"{LIMITS.amount_steps[3]:.0f}"),
+            ("Сколько человек платят счёту за двое суток", "до 3", "11", str(LIMITS.fan_in_senders)),
+            ("Сколько минут посредник держит деньги", "так не делают", "до 37", str(LIMITS.transit_minutes)),
+            ("Сколько посредник оставляет себе", "так не делают", "до 6%", percent(1 - LIMITS.transit_keep)),
+            ("Насколько суммы в серии ниже круглого порога", "серий нет", "0,1–1,4%", percent(LIMITS.near_limit_share)),
+            ("Пауза между ночными переводами", "серий нет", "до 5 минут", f"{LIMITS.burst_gap_minutes} минут"),
+        ], columns=["Что измерили", "Обычные счета", "Найденные схемы", "Наша граница"]).set_index("Что измерили"))
     style.note("Потом мы сдвинули 28 порогов по одному, всего 83 раза. Список из 102 операций изменился 4 раза и терял "
                "не больше 3 операций. Повторить проверку: python -m research.thresholds")
 
@@ -229,7 +232,7 @@ def quality() -> None:
     left, right = st.columns([3, 2], gap="large")
     with left:
         st.markdown("**Какую долю операций каждой схемы система нашла**")
-        st.plotly_chart(charts.quality_figure(measured.by_kind), theme=None, key="quality",
+        st.plotly_chart(charts.quality_figure(measured.by_kind, is_phone=state.is_phone()), theme=None, key="quality",
                         config={"displayModeBar": False})
     with right:
         st.markdown("**Кого система подозревала зря**")

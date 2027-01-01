@@ -52,3 +52,4 @@ def test_work_time_is_not_split_into_days(minutes, expected):
 def test_money():
     assert plain(text.money(752_000)) == "752 000 ₸"
     assert plain(text.money_short(52_570_190)) == "52,6 млн ₸"
+    assert [plain(text.amount(value)) for value in (752_000, 1_234.5, 0)] == ["752 000", "1 234,50", "0"]

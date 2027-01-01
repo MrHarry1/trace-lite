@@ -41,11 +41,11 @@ def mark_button(item: str, kind: str, score: int, reason: str, *, is_wide: bool 
         width="stretch" if is_wide else "content")
 
 
-def shortened(table: pd.DataFrame) -> pd.DataFrame:
+def shortened(table: pd.DataFrame, hint: str = "Остальные можно найти поиском.") -> pd.DataFrame:
     """Верх очень длинной таблицы и пояснение, сколько строк не показано."""
     if len(table) > MAX_ROWS:
         style.note(f"Показаны первые {text.number(MAX_ROWS)} строк из {text.number(len(table))}. "
-                   "Остальные можно найти поиском.")
+                   f"{hint}")
     return table.head(MAX_ROWS)
 
 
@@ -55,12 +55,17 @@ def numbers_table(key: str, columns: Sequence[str], rows: Iterable[Sequence[obje
         st.table(pd.DataFrame(rows, columns=list(columns)).set_index(columns[0]))
 
 
-def with_risk_colors(table: pd.DataFrame, column: str) -> Styler:
+def spaced(table: pd.DataFrame, *sums: str) -> Styler:
+    """Суммы с пробелами между разрядами. Иначе браузер на другом языке покажет 752,000 вместо 752 000."""
+    return table.style.format(text.amount, subset=list(sums))
+
+
+def with_risk_colors(table: pd.DataFrame, column: str, *sums: str) -> Styler:
     """Окрашивает колонку с оценками: красный высокий риск, янтарный средний, серый низкий."""
     def color(score: int) -> str:
         level = level_of(score)
         return f"background-color: {style.TINT[level]}; color: {style.TEXT[level]}; font-weight: 600"
-    return table.style.map(color, subset=[column])
+    return spaced(table, *sums).map(color, subset=[column])
 
 
 def clicked_row(event: DataframeState, table: pd.DataFrame) -> pd.Series:
@@ -155,12 +160,12 @@ def transfers_table(analysis: Analysis, transfers: Sequence[Transfer]) -> None:
         "Главная причина": [analysis.transfers[item.id].reasons[0] for item in transfers],
     }))
     st.dataframe(
-        with_risk_colors(table, "Риск"), hide_index=True,
+        with_risk_colors(table, "Риск", "Сумма, ₸"), hide_index=True,
         column_config={  # номера и суммы занимают немного места, остальное достаётся причине
             "Риск": st.column_config.NumberColumn(width=60), "Операция": st.column_config.TextColumn(width=90),
             "Время": st.column_config.DatetimeColumn(format="DD.MM HH:mm", width=105),
             "Отправитель": st.column_config.TextColumn(width=105),
             "Получатель": st.column_config.TextColumn(width=105),
-            "Сумма, ₸": st.column_config.NumberColumn(format="localized", width=95),
+            "Сумма, ₸": st.column_config.NumberColumn(width=95),
             "Главная причина": st.column_config.TextColumn(width=600),
         })

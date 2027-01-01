@@ -19,6 +19,7 @@ from trace_lite.schemes.base import Scheme
 SEED = 7  # рисунок одного и того же файла всегда одинаковый
 COLUMN_LIMIT = 14  # больше счетов в одном столбце не читаются
 NETWORK_LIMIT = 400
+ROOMY = 4  # столбец длиннее рисуем тесно, поэтому короткие столбцы рядом с ним раздвигаем
 
 Positions = dict[str, tuple[float, float]]
 
@@ -180,18 +181,21 @@ def _in_columns(graph: nx.DiGraph, column: dict[str, int]) -> Positions:
     columns: dict[int, list[str]] = defaultdict(list)
     for name, place in column.items():
         columns[place].append(name)
-    height = {name: _spread(index, len(names)) for names in columns.values() for index, name in enumerate(names)}
+    tallest = max(map(len, columns.values()))
+    height = {
+        name: _spread(index, len(names), tallest) for names in columns.values() for index, name in enumerate(names)}
     for _ in range(4):
         for names in columns.values():
             names.sort(key=lambda name: (-_average_height(graph, name, height), name))
             for index, name in enumerate(names):
-                height[name] = _spread(index, len(names))
+                height[name] = _spread(index, len(names), tallest)
     return {name: (float(place), height[name]) for name, place in column.items()}
 
 
-def _spread(index: int, count: int) -> float:
-    """Высота в столбце: счета стоят через единицу, середина столбца в нуле."""
-    return (count - 1) / 2 - index
+def _spread(index: int, count: int, tallest: int) -> float:
+    """Высота в столбце, середина столбца в нуле. Счета стоят через единицу, рядом с длинным столбцом до двух."""
+    step = min(2.0, (tallest - 1) / (count - 1)) if tallest > ROOMY and count > 1 else 1.0
+    return ((count - 1) / 2 - index) * step
 
 
 def _average_height(graph: nx.DiGraph, name: str, height: dict[str, float]) -> float:

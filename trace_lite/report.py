@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 import io
+from collections import Counter
 from collections.abc import Sequence
-from functools import cache
 from html import escape
 from math import atan2, cos, sin
-from pathlib import Path
 
 from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, Rect, String
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     Flowable,
     KeepInFrame,
@@ -26,17 +23,16 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from trace_lite import text
+from trace_lite import fonts, text
 from trace_lite.advice import ADVICE, Advice, account_advice, doubt
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LOW, MEDIUM
+from trace_lite.fonts import BOLD, REGULAR
 from trace_lite.ledger import Transfer
 from trace_lite.network import View, account_view, scheme_view
 from trace_lite.schemes.base import Scheme
 from trace_lite.scoring import Assessment
 
-FONTS = Path(__file__).resolve().parent.parent / "static" / "fonts"
-REGULAR, BOLD = "Golos", "Golos-SemiBold"
 MARGIN = 18 * mm
 WIDTH = A4[0] - 2 * MARGIN
 INK, MUTED, RULE = HexColor("#10242D"), HexColor("#566A73"), HexColor("#D3DEE2")
@@ -47,11 +43,12 @@ DISCLAIMER = (
     "Подсказка для аналитика, не автоматическое обвинение. Оценка показывает, что операцию стоит "
     "проверить, и не доказывает вину владельца счёта. Решение принимает человек.")
 MAX_ROWS = 24
+CAPTION = 7.5  # размер номера счёта на графе
 
 
 def scheme_report(analysis: Analysis, scheme: Scheme) -> bytes:
     """Отчёт по схеме."""
-    _register_fonts()
+    fonts.register()
     accounts = [
         [account, role, str(analysis.accounts[account].score)] for account, role in scheme.roles.items()
     ]
@@ -68,7 +65,7 @@ def scheme_report(analysis: Analysis, scheme: Scheme) -> bytes:
 
 def account_report(analysis: Analysis, account: str) -> bytes:
     """Отчёт по счёту."""
-    _register_fonts()
+    fonts.register()
     found, schemes = analysis.accounts[account], analysis.schemes_of(account)
     items = sorted(
         [*analysis.ledger.outgoing.get(account, []), *analysis.ledger.incoming.get(account, [])],
@@ -86,14 +83,6 @@ def account_report(analysis: Analysis, account: str) -> bytes:
 
 
 # --- Страница ----------------------------------------------------------------------------------
-
-
-@cache
-def _register_fonts() -> None:
-    """Подключает шрифт с кириллицей и знаком тенге. Достаточно одного раза."""
-    pdfmetrics.registerFont(TTFont(REGULAR, FONTS / "GolosText-Regular.ttf"))
-    pdfmetrics.registerFont(TTFont(BOLD, FONTS / "GolosText-SemiBold.ttf"))
-    pdfmetrics.registerFontFamily(REGULAR, normal=REGULAR, bold=BOLD, italic=REGULAR, boldItalic=BOLD)
 
 
 def _build(title: str, content: Sequence[Flowable]) -> bytes:
@@ -183,6 +172,9 @@ def _picture(view: View, analysis: Analysis) -> Flowable:
     rows = max(y) - min(y) + 1
     height = min(230.0, 60 + 34 * rows)
     is_dense = height / rows < 26
+    names = {name: text.short_name(name) for name in view.positions}
+    margin = 20 + max(fonts.width(name, CAPTION) for name in names.values())
+    in_column = Counter(x)
     drawing = Drawing(WIDTH, height)
     drawing.add(Rect(0, 0, WIDTH, height, rx=4, fillColor=PANEL, strokeColor=None))
 
@@ -190,7 +182,7 @@ def _picture(view: View, analysis: Analysis) -> Flowable:
         return size / 2 if high == low else margin + (value - low) / (high - low) * (size - 2 * margin)
 
     place = {
-        name: (scaled(px, min(x), max(x), WIDTH, 52), scaled(py, min(y), max(y), height, 30))
+        name: (scaled(px, min(x), max(x), WIDTH, margin), scaled(py, min(y), max(y), height, 30))
         for name, (px, py) in view.positions.items()
     }
     radius = 5 if is_dense else 8
@@ -199,9 +191,11 @@ def _picture(view: View, analysis: Analysis) -> Flowable:
     for name, (cx, cy) in place.items():
         drawing.add(Circle(cx, cy, radius, fillColor=LEVELS[analysis.accounts[name].level],
                            strokeColor=white, strokeWidth=1.5))
-        is_left = is_dense and view.positions[name][0] == min(x)
-        drawing.add(String(cx - radius - 4 if is_left else cx, cy - 3 if is_left else cy - radius - 10, name,
-                           fontName=REGULAR, fontSize=7.5, fillColor=INK, textAnchor="end" if is_left else "middle"))
+        column = view.positions[name][0]
+        side = (column == max(x)) - (column == min(x)) if in_column[column] > 1 else 0  # у крайних столбцов сбоку
+        drawing.add(String(cx + side * (radius + 4), cy - 2.5 if side else cy - radius - 10, names[name],
+                           fontName=REGULAR, fontSize=CAPTION, fillColor=INK,
+                           textAnchor={-1: "end", 0: "middle", 1: "start"}[side]))
     return KeepInFrame(WIDTH, height + 8, [drawing, Spacer(1, 8)])
 
 

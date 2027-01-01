@@ -48,6 +48,11 @@ def money_short(value: float) -> str:
     return money(value)
 
 
+def short_name(name: str, longest: int = 12) -> str:
+    """Номер счёта для рисунка. У длинного остаются начало и конец: KZ750…12345."""
+    return name if len(name) <= longest else f"{name[:5]}…{name[-5:]}"
+
+
 def times(ratio: float) -> str:
     """Во сколько раз: в 2,4 раза, в 35 раз. От десяти показываем целое число."""
     rounded = round(ratio, 1)

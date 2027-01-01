@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from math import sqrt
 
@@ -19,19 +18,18 @@ from trace_lite.config import HIGH, level_of
 from trace_lite.ledger import Transfer
 from trace_lite.network import View
 from trace_lite.schemes.base import Scheme
+from ui import captions
+from ui.captions import CENTRE, CROWDED, DENSE, LONG, NODE, columns, outside, wrap
 from ui.style import ACCENT, FILL, INK, LINE, MUTED, PAPER
 
 FONT = "Golos Text, Segoe UI, sans-serif"
-NODE = 30  # диаметр узла в пикселях
 DOT = 13  # диаметр узла на карте всей сети
 FADED = "#DCE5E8"
 CALM_ARROW = "#B4C3C9"
 HALO = ", ".join(["0 0 3px #FFFFFF"] * 5)  # белый контур, чтобы подписи читались поверх стрелок
 SAMPLES = 32  # на столько отрезков делим дугу
 FREE = 10  # у каждого конца стрелки столько отрезков без подсказки: там отвечает узел
-DENSE = 3  # если счетов в столбце больше, стрелки идут тесно: суммы пишем не на них, а у счетов
-CROWDED = 4  # если счетов в столбце больше, роли под ними не подписываем
-LONG = 5  # с такого числа столбцов подписи занимают две строки, в узком месте страницы на столбец раньше
+CLEAR = 36  # дуга обходит чужой счёт на столько пикселей, чтобы не задеть его подпись
 ARC = 43  # на столько пикселей разводим повторные переводы, чтобы между дугами поместилась подпись
 BUNDLE = 3  # столько переводов между двумя счетами рисуем тесным пучком с общей подписью
 
@@ -70,7 +68,7 @@ class Sketch:
 
 def scheme_figure(view: View, scheme: Scheme, analysis: Analysis, *, is_narrow: bool = False) -> go.Figure:
     """Схема целиком и кнопка, которая повторяет движение денег по шагам."""
-    is_long = scheme.kind != RING and len(_columns(view)) >= LONG - is_narrow
+    is_long = scheme.kind != RING and len(columns(view)) >= LONG - is_narrow
     sketch = Sketch(view, scheme, analysis, _paths(view, scheme), is_long)
     figure = go.Figure(data=_scene(sketch, len(scheme.transfers), set(view.positions)))
     figure.frames = _movement(sketch)
@@ -91,13 +89,13 @@ def scheme_figure(view: View, scheme: Scheme, analysis: Analysis, *, is_narrow: 
 
 def turned(view: View, scheme: Scheme) -> View | None:
     """Цепочка сверху вниз для узкого экрана. Круг или столбец из нескольких счетов так не нарисовать."""
-    if scheme.kind == RING or max(_columns(view).values()) > 1:
+    if scheme.kind == RING or max(columns(view).values()) > 1:
         return None
     return replace(view, positions={name: (0.0, -x) for name, (x, _) in view.positions.items()})
 
 
 def _is_vertical(view: View) -> bool:
-    return len(_columns(view)) == 1
+    return len(columns(view)) == 1
 
 
 def _scene(sketch: Sketch, step: int, reached: set[str]) -> list[go.Scatter]:
@@ -109,9 +107,12 @@ def _scene(sketch: Sketch, step: int, reached: set[str]) -> list[go.Scatter]:
         for index, (path, item) in enumerate(zip(sketch.paths, scheme.transfers))
     ]
     aside = _amounts_aside(view, scheme, step)
+    shown, places = captions.captions(view, scheme.roles, None, _layout(view, scheme), aside)
     again = {sender for (sender, _), count in _pairs(scheme).items() if count > 1}
-    nodes = _nodes(view, scheme.roles, sketch.analysis, reached, layout=_layout(view, scheme), details=aside,
-                   lowered=again)
+    for index, (name, place) in enumerate(zip(view.positions, places)):
+        if name in again and place == "bottom right":  # справа из этого счёта выходит пучок дуг
+            shown[index] = f"{text.NBSP}<br>{shown[index]}"
+    nodes = _nodes(view, scheme.roles, sketch.analysis, reached, shown, places)
     return [*arrows, _amounts(sketch, step, aside), nodes, _coin(None)]
 
 
@@ -167,7 +168,7 @@ def _pairs(scheme: Scheme) -> Counter[tuple[str, str]]:
 
 def _bundles(view: View, scheme: Scheme) -> set[str]:
     """Крайние счета, которым один и тот же счёт отправил много переводов. Если счетов всего два, места хватает."""
-    in_column = _columns(view)
+    in_column = columns(view)
     if scheme.kind == RING or len(in_column) < 3:
         return set()
     return {receiver for (_, receiver), count in _pairs(scheme).items()
@@ -191,7 +192,7 @@ def _amounts(sketch: Sketch, step: int, aside: dict[str, str]) -> go.Scatter:
         city = f"{item.city}, " if scheme.kind == TWO_CITIES else ""
         gap = "<br>" if sketch.is_long else ", "
         shown.append(f"<b>{text.money(item.amount)}</b>{gap}{city}{text.clock(item.time)}")
-        places.append(_outside(place) if scheme.kind == RING else _beside(path))
+        places.append(outside(place) if scheme.kind == RING else _beside(path))
     return go.Scatter(
         x=x, y=y, mode="markers+text", text=shown, textposition=places, cliponaxis=False, hoverinfo="skip",
         textfont={"size": 13, "color": INK, "shadow": HALO}, showlegend=False,
@@ -204,10 +205,12 @@ def _amounts_aside(view: View, scheme: Scheme, step: int) -> dict[str, str]:
     aside: dict[str, str] = {}
     if scheme.kind == RING or _is_vertical(view):
         return aside
-    in_column, bundles = _columns(view), _bundles(view, scheme)
+    in_column, bundles = columns(view), _bundles(view, scheme)
     edges = min(in_column), max(in_column)
+    is_dense = max(in_column.values()) > DENSE
     for name, (x, _) in view.positions.items():
-        if in_column[x] <= DENSE and name not in bundles:
+        is_fan = is_dense and x in edges and in_column[x] > 1  # стрелки расходятся рядом с подписью соседа
+        if in_column[x] <= DENSE and not is_fan and name not in bundles:
             continue
         if x not in edges and in_column[x] > CROWDED:
             aside[name] = ""  # внутри длинного столбца места нет и под счетами: суммы есть в таблице
@@ -244,15 +247,16 @@ def _coin(point: Point | None) -> go.Scatter:
 
 def account_figure(view: View, account: str, analysis: Analysis) -> go.Figure:
     """Слева те, кто платил счёту, справа те, кому платил он."""
-    figure = go.Figure([*_risk_arrows(view, analysis),
-                        _nodes(view, analysis.roles, analysis, set(view.positions), centre=account)])
-    columns = {round(x) for x, _ in view.positions.values()}
-    is_wide = len(columns) > 3  # пять заголовков в одну строку не помещаются в узкое окно
-    for place in columns:
-        title = "<br>".join(COLUMN_TITLES[place].rsplit(" ", 1)) if is_wide else COLUMN_TITLES[place]
-        figure.add_annotation(x=place, y=1, yref="paper", yanchor="top", text=title, showarrow=False,
+    figure = _risks(view, analysis, account)
+    places = columns(view)
+    is_wide = len(places) > 3  # пять заголовков в одну строку не помещаются в узкое окно
+    for place in places:
+        title = COLUMN_TITLES[round(place)]
+        figure.add_annotation(x=place, y=1, yref="paper", yanchor="top", showarrow=False,
+                              text="<br>".join(title.rsplit(" ", 1)) if is_wide else title,
                               font={"size": 13, "color": MUTED})
-    _finish(figure, _fit(figure, view, above=1.4 if is_wide else 1.0))
+    # над верхним счётом помещаются его подпись и заголовок столбца
+    _finish(figure, _fit(figure, view, above=(88 if is_wide else 70) / _row_height(view)))
     return figure
 
 
@@ -261,7 +265,7 @@ def account_figure(view: View, account: str, analysis: Analysis) -> go.Figure:
 
 def group_figure(view: View, analysis: Analysis) -> go.Figure:
     """Группа счетов, которые связаны рискованными переводами."""
-    figure = go.Figure([*_risk_arrows(view, analysis), _nodes(view, analysis.roles, analysis, set(view.positions))])
+    figure = _risks(view, analysis)
     _finish(figure, _fit(figure, view))
     return figure
 
@@ -291,8 +295,8 @@ def network_figure(view: View, analysis: Analysis) -> go.Figure:
 # --- Стрелки и узлы -----------------------------------------------------------------------------
 
 
-def _risk_arrows(view: View, analysis: Analysis) -> list[go.Scatter]:
-    """Стрелки между счетами: красные рискованные, серые обычные. Толщина зависит от суммы."""
+def _risks(view: View, analysis: Analysis, centre: str | None = None) -> go.Figure:
+    """Счета и стрелки между ними: красные рискованные, серые обычные. Толщина зависит от суммы."""
     edges = sorted(view.graph.edges(data=True), key=lambda edge: edge[2]["score"])
     largest = max((data["amount"] for _, _, data in edges), default=1.0)
     arrows, hints = [], {}
@@ -301,7 +305,10 @@ def _risk_arrows(view: View, analysis: Analysis) -> list[go.Scatter]:
         color = FILL[HIGH] if level_of(data["score"]) == HIGH else CALM_ARROW
         arrows.append(_arrow(path, 1.5 + 3.5 * sqrt(data["amount"] / largest), color))
         hints[_edge_hint(data, analysis)] = path
-    return [*arrows, _hints(hints)]
+    shown, places = captions.captions(view, analysis.roles, centre, "columns", {})
+    shown, places = captions.settled(view, shown, places, list(hints.values()), _row_height(view), centre)
+    nodes = _nodes(view, analysis.roles, analysis, set(view.positions), shown, places, centre)
+    return go.Figure([*arrows, _hints(hints), nodes])
 
 
 def _route(view: View, sender: str, receiver: str) -> list[Point]:
@@ -310,17 +317,14 @@ def _route(view: View, sender: str, receiver: str) -> list[Point]:
     if abs(end[0] - start[0]) == 1:
         return _curve(start, end)
     others = [place for name, place in view.positions.items() if name not in (sender, receiver)]
-    for size in range(2 * len(others) + 1):
-        for bend in (size, -size):
-            path = _curve(start, end, (bend * 0.2, 0.0) if start[0] == end[0] else (0.0, float(bend)))
-            if not any(_covers(place, point) for place in others for point in path[4:-4]):
+    near = CLEAR / _row_height(view)
+    for size in range(4 * len(others) + 1):
+        for bend in (size / 2, -size / 2):
+            path = _curve(start, end, (bend * 0.2, 0.0) if start[0] == end[0] else (0.0, bend))
+            if not any(abs(x - node[0]) < 0.17 and abs(y - node[1]) < near
+                       for node in others for x, y in path[4:-4]):
                 return path
     return _curve(start, end)
-
-
-def _covers(node: Point, point: Point) -> bool:
-    """Попадает ли точка дуги на узел или на подпись над ним и под ним."""
-    return abs(point[0] - node[0]) < 0.17 and abs(point[1] - node[1]) < 1.0
 
 
 def _between(start: Point, end: Point) -> Point:
@@ -371,21 +375,16 @@ def _hints(paths: dict[str, list[Point]], size: int = 6) -> go.Scatter:
 
 def _nodes(
     view: View, account_roles: dict[str, str], analysis: Analysis, reached: set[str],
-    centre: str | None = None, layout: str = "columns", details: dict[str, str] | None = None,
-    lowered: Iterable[str] = (),
+    shown: list[str], places: list[str], centre: str | None = None,
 ) -> go.Scatter:
     """Крупные узлы с подписями. Счета, до которых деньги ещё не дошли, бледные."""
     names = list(view.positions)
-    shown, places = _captions(view, account_roles, centre, layout, details or {})
-    for index, (name, place) in enumerate(zip(names, places)):
-        if name in lowered and place == "bottom right":  # справа из этого счёта выходит пучок дуг
-            shown[index] = f"{text.NBSP}<br>{shown[index]}"
     return go.Scatter(
         x=[view.positions[name][0] for name in names], y=[view.positions[name][1] for name in names],
         mode="markers+text", text=shown, textposition=places,
         textfont={"size": 13, "color": INK, "shadow": HALO}, cliponaxis=False, showlegend=False, customdata=names,
         marker={
-            "size": [NODE * (1.25 if name == centre else 1) for name in names],
+            "size": [NODE * (CENTRE if name == centre else 1) for name in names],
             "symbol": [shape(account_roles.get(name, roles.ORDINARY)) for name in names],
             "color": [FILL[analysis.accounts[name].level] if name in reached else FADED for name in names],
             "opacity": 1,
@@ -411,71 +410,13 @@ def _dots(view: View, analysis: Analysis) -> go.Scatter:
     )
 
 
-def _captions(
-    view: View, account_roles: dict[str, str], centre: str | None, layout: str, details: dict[str, str]
-) -> tuple[list[str], list[str]]:
-    """Подписи узлов и их места: сбоку у крайних столбцов, снизу у остальных."""
-    in_column = _columns(view)
-    first, last = min(in_column), max(in_column)
-    is_crowded = max(in_column.values()) > CROWDED
-    is_fan = last - first == 1 and max(in_column.values()) > 1  # стрелки веером из одного узла или в один
-    below = 12 if is_crowded or len(in_column) >= LONG else 19  # столько букв роли помещается в строку под узлом
-    shown, places = [], []
-    for name, (x, y) in view.positions.items():
-        count = in_column[x]
-        if layout == "ring":
-            place, has_room = _outside((x, y)), True
-        elif layout == "vertical":
-            place, has_room = "middle right", True
-        elif x in (first, last) and (count > 1 or is_fan or layout == "arcs"):
-            place, has_room = "middle left" if x == first else "middle right", count <= 2 or not is_crowded
-        else:
-            place, has_room = _off_arrows((x, y), in_column), count == 1 or not is_crowded
-        role = account_roles.get(name, roles.ORDINARY)
-        caption = f"<b>{name}</b>" if name == centre else name
-        if name in details:
-            caption += f"<br>{details[name]}" if details[name] else ""
-        elif has_room and role != roles.ORDINARY:
-            is_roomy = layout in ("vertical", "ring")
-            wrapped = role if is_roomy else _wrap(role, below if place == "bottom center" else 14)
-            caption += f"<br><span style='color:{MUTED};font-size:11px'>{wrapped}</span>"
-        shown.append(caption)
-        places.append(place)
-    return shown, places
-
-
-def _off_arrows(point: Point, in_column: Counter[float]) -> str:
-    """Место подписи внутри рисунка: там, куда приходит меньше стрелок."""
-    x, y = point
-    if in_column[x] > 2:  # к верхним узлам стрелки приходят снизу, к нижним сверху
-        return "top center" if y > 0 else "bottom center"
-    from_left, from_right = in_column[x - 1] > DENSE, in_column[x + 1] > DENSE
-    if from_left == from_right:
-        return "bottom center"
-    return "bottom right" if from_left else "bottom left"
-
-
-def _columns(view: View) -> Counter[float]:
-    """Сколько счетов в каждом столбце."""
-    return Counter(x for x, _ in view.positions.values())
-
-
-def _outside(point: Point) -> str:
-    """Место подписи с внешней стороны круга: сбоку, сверху, снизу или наискосок."""
-    x, y = point
-    side = "right" if x > 0 else "left"
-    if abs(y) <= 0.55:
-        return f"middle {side}"
-    return f"{'top' if y > 0 else 'bottom'} {side if abs(x) > 0.25 else 'center'}"
-
-
 # --- Подсказки и оформление ---------------------------------------------------------------------
 
 
 def _node_hint(account: str, analysis: Analysis) -> str:
     found = analysis.accounts[account]
     return (f"<b>{account}</b>, {analysis.roles[account]}<br>"
-            f"Риск {found.score} из 100, {found.level.lower()}<br>{_wrap(found.reasons[0])}")
+            f"Риск {found.score} из 100, {found.level.lower()}<br>{wrap(found.reasons[0])}")
 
 
 def _edge_hint(data: dict, analysis: Analysis) -> str:
@@ -486,42 +427,32 @@ def _edge_hint(data: dict, analysis: Analysis) -> str:
             f"Самый рискованный: {riskiest.id}, {text.moment(riskiest.time)}, оценка {data['score']}")
 
 
-def _wrap(content: str, width: int = 44) -> str:
-    """Переносит длинную подсказку на новые строки."""
-    lines = [""]
-    for word in content.split(" "):
-        if lines[-1] and len(lines[-1]) + 1 + len(word) > width:
-            lines.append("")
-        lines[-1] = f"{lines[-1]} {word}".strip()
-    return "<br>".join(lines)
-
-
 def _row_height(view: View) -> int:
     """Сколько пикселей между соседними счетами в столбце."""
-    in_column = _columns(view)
+    in_column = columns(view)
     tallest = max(in_column.values())
     if tallest == 2 and len(in_column) > 3:
         return 140  # нижняя стрелка идёт полого, и её подпись не должна лечь на подпись счёта
     if tallest <= CROWDED:
         return 96
     # внутри рисунка подписи стоят между узлами, поэтому там нужно больше места
-    return 64 if any(count > CROWDED for x, count in in_column.items() if min(in_column) < x < max(in_column)) else 50
+    inside = sorted(place for place in view.positions.values() if min(in_column) < place[0] < max(in_column))
+    gaps = [upper[1] - lower[1] for lower, upper in zip(inside, inside[1:]) if lower[0] == upper[0]]
+    return round(max(50, 64 / min(gaps, default=2)))
 
 
 def _fit(figure: go.Figure, view: View, *, above: float = 0.6) -> int:
     """Задаёт границы рисунка и возвращает высоту, при которой подписи не наезжают на узлы."""
-    in_column = _columns(view)
+    in_column = columns(view)
     if max(in_column.values()) > 2:  # у верхних узлов подпись сверху
         above = max(above, 0.85)
-    first, last = min(in_column), max(in_column)
-    has_side_captions = (in_column[first] > 1 or in_column[last] > 1
-                         or in_column[first + 1] > CROWDED or in_column[last - 1] > CROWDED)
-    side = max(0.45, 0.26 * (last - first)) if has_side_captions else 0.45
+    nodes, row = next(trace for trace in figure.data if trace.customdata is not None), _row_height(view)
+    side = captions.margin(view, nodes.text, nodes.textposition)
     heights = [y for trace in figure.data for y in trace.y if y is not None]
-    top, bottom = max(heights) + above, min(heights) - 0.75
-    figure.update_xaxes(range=[first - side, last + side])
+    top, bottom = max(heights) + above, min(heights) - captions.below(view, nodes.text, nodes.textposition, row)
+    figure.update_xaxes(range=[min(in_column) - side, max(in_column) + side])
     figure.update_yaxes(range=[bottom, top])
-    return round((top - bottom) * _row_height(view))
+    return round((top - bottom) * row)
 
 
 def _finish(figure: go.Figure, height: int, controls: Scheme | None = None, stop: str = "") -> None:

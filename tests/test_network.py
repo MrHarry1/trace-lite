@@ -1,6 +1,11 @@
-"""Граф: направление денег, соседи на 1–2 шага, группы счетов."""
+"""Граф: направление денег, соседи на 1–2 шага, группы счетов, подписи на рисунке."""
 
-from trace_lite.codes import CHAIN, RING, SPLIT_MERGE
+from datetime import timedelta
+from itertools import combinations
+
+from conftest import NOON
+
+from trace_lite.codes import CHAIN, FAN_IN, RING, SPLIT_MERGE
 from trace_lite.config import HIGH
 from trace_lite.network import (
     account_view,
@@ -11,6 +16,7 @@ from trace_lite.network import (
 )
 from trace_lite.roles import MERCHANT
 from trace_lite.trial import plots, run
+from ui import captions
 from ui.network_figures import account_figure, group_figure, network_figure, scheme_figure
 
 
@@ -106,3 +112,33 @@ def test_crowded_arrows_carry_no_amounts(demo):
     assert len(arrows) == 1 and sum("₸" in label for label in accounts) == 4
     arrows, accounts = labels(demo, SPLIT_MERGE, parts=8)
     assert len(arrows) == 1 and not any("₸" in label for label in accounts)
+
+
+def test_captions_of_neighbours_never_cover_each_other(demo):
+    """На самом узком рисунке у каждого шестого счёта: подпись не задевает соседние подписи и чужие узлы."""
+    for account in list(demo.accounts)[::6]:
+        figure = account_figure(account_view(demo, account, 2), account, demo)
+        nodes, (left, right), (bottom, top) = figure.data[-1], figure.layout.xaxis.range, figure.layout.yaxis.range
+        across, row = captions.NARROW / (right - left), (figure.layout.height - 16) / (top - bottom)
+        points = [(x * across, -y * row) for x, y in zip(nodes.x, nodes.y)]
+        texts = [captions.frame(point, caption, place, name == account) for point, caption, place, name
+                 in zip(points, nodes.text, nodes.textposition, nodes.customdata)]
+        assert not any(captions.overlap(one, other) for one, other in combinations(texts, 2)), account
+        reach = captions.NODE / 2
+        circles = [(x - reach, y - reach, x + reach, y + reach) for x, y in points]
+        assert not any(captions.overlap(one, other) for index, one in enumerate(texts)
+                       for other in circles[:index] + circles[index + 1:]), account
+
+
+def test_two_withdrawals_are_signed_at_the_receivers(book):
+    """Стрелки двух выводов расходятся рядом с подписью сборщика, поэтому суммы стоят у получателей."""
+    for hour in range(7):
+        book.pay(NOON + timedelta(hours=hour), f"P{hour:02}", "HUB", 30_000 + 1_000 * hour)
+    book.pay(NOON + timedelta(hours=8), "HUB", "END1", 120_000)
+    book.pay(NOON + timedelta(hours=9), "HUB", "END2", 100_000)
+    analysis = book.analyze()
+    case = next(scheme for scheme in analysis.schemes if scheme.kind == FAN_IN)
+    *_, amounts, accounts, _ = scheme_figure(scheme_view(analysis, case), case, analysis).data
+    signed = dict(zip(accounts.customdata, accounts.text))
+    assert not amounts.text
+    assert "120" in signed["END1"] and "20:00" in signed["END1"] and "100" in signed["END2"]

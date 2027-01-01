@@ -8,19 +8,22 @@ import pandas as pd
 import streamlit as st
 
 from trace_lite import text
-from trace_lite.advice import ADVICE, doubt
+from trace_lite.advice import advice_for, doubt
 from trace_lite.analysis import Analysis
-from trace_lite.codes import NAMES
+from trace_lite.codes import CHANNELS, NAMES
 from trace_lite.config import HIGH, LOW, MEDIUM
+from trace_lite.marks import CONFIRMED
 from trace_lite.results import results_csv
 from trace_lite.schemes.base import Scheme
 from ui import charts, state, style
 from ui.miniature import miniature
-from ui.widgets import account_summary, ask_for_file, clicked_row, mark_button, shortened, why, with_risk_colors
+from ui.widgets import account_summary, ask_for_file, choose_row, mark_button, shortened, why, with_risk_colors
 
 CASES, TO_ASK, OPERATIONS, ACCOUNTS, MARKED = "Дела", "Уточнить", "Операции", "Счета", state.MARKED
 FIRST_CASES = 8
 NOTHING_FOUND = "Ничего не нашлось. Уберите фильтр или измените запрос."
+BESIDE = "ниже" if state.is_phone() else "справа"
+ENOUGH = 5  # от стольких проверок доля в процентах уже что-то говорит
 
 
 def header(analysis: Analysis, urgent: int, to_ask: int) -> None:
@@ -34,8 +37,9 @@ def header(analysis: Analysis, urgent: int, to_ask: int) -> None:
         if counts[HIGH]:
             st.title(f"Проверить стоит {text.plural(counts[HIGH], 'операцию', 'операции', 'операций')} "
                      f"из {text.number(len(table))}")
-            style.lead(f"Они складываются в {text.plural(urgent, 'дело', 'дела', 'дел')}: "
-                       f"связанные операции собраны вместе, начинайте с верхнего.{others}")
+            style.lead(("Они складываются в одно дело." if urgent == 1 else
+                        f"Они складываются в {text.plural(urgent, 'дело', 'дела', 'дел')}: "
+                        "связанные операции собраны вместе, начинайте с верхнего.") + others)
         else:
             st.title("Операций с высоким риском нет")
             style.lead(f"Ни одна оценка не дошла до 70.{others}")
@@ -53,7 +57,10 @@ def urgent_cases(analysis: Analysis, schemes: Sequence[Scheme]) -> None:
     """Очередь дел с высоким риском, от самых важных."""
     if not schemes:
         st.info("Дел с высоким риском в этом файле нет.")
-    cases(analysis, schemes, CASES)
+    checked = [scheme for scheme in schemes if scheme.id in state.outcomes()]
+    if checked:
+        style.note(f"Проверено дел: {len(checked)} из {len(schemes)}. Они стоят в конце списка.")
+    cases(analysis, [*(scheme for scheme in schemes if scheme not in checked), *checked], CASES)
 
 
 def unclear_cases(analysis: Analysis, schemes: Sequence[Scheme]) -> None:
@@ -70,7 +77,8 @@ def cases(analysis: Analysis, schemes: Sequence[Scheme], place: str) -> None:
     """Карточки дел. Если их много, сначала видны первые и отбор по виду схемы."""
     if len(schemes) > FIRST_CASES:
         kinds = Counter(scheme.kind for scheme in schemes)
-        chosen = st.pills("Вид схемы", list(kinds), selection_mode="multi", label_visibility="collapsed",
+        chosen = st.pills("Вид схемы", [kind for kind in NAMES if kind in kinds], selection_mode="multi",
+                          label_visibility="collapsed",
                           format_func=lambda kind: f"{NAMES[kind]} {kinds[kind]}", key=f"kinds_{place}")
         schemes = [scheme for scheme in schemes if not chosen or scheme.kind in chosen]
     shown = st.session_state.setdefault("shown", {})
@@ -85,14 +93,14 @@ def case(analysis: Analysis, scheme: Scheme) -> None:
     """Карточка дела."""
     found, why_not_high = analysis.riskiest(scheme), doubt(analysis, scheme)
     explained = (f"<p><b>Почему не высокий риск.</b> {escape(why_not_high)}</p>"
-                 f"<p><b>Что проверить.</b> {escape(ADVICE[scheme.kind].check)}</p>" if why_not_high else "")
+                 f"<p><b>Что проверить.</b> {escape(advice_for(scheme).check)}</p>" if why_not_high else "")
     with st.container(border=True, key=f"case_{scheme.id}"):
         style.html(
             f'<article class="t-case"><b style="color:{style.TEXT[found.level]}">{found.score}<small>из 100</small></b>'
             f"{miniature(analysis, scheme)}"
             f"<div><h3>{escape(scheme.name)}</h3><p>{escape(scheme.story)}</p>{explained}</div>"
             f"<dl><dt>{text.money(scheme.amount)}</dt><dd>{text.moment(scheme.started)}</dd></dl></article>")
-        with st.container(horizontal=True):
+        with st.container(horizontal=True, vertical_alignment="bottom"):
             if st.button("Открыть на графе", key=f"open_{scheme.id}", icon=":material/account_tree:"):
                 state.show_case(scheme.id)
                 st.switch_page("ui/pages/graph.py")
@@ -111,11 +119,10 @@ def operations(analysis: Analysis) -> None:
         return
     left, right = st.columns([5, 3], gap="large")
     with left:
-        style.note("Нажмите на строку, чтобы увидеть разбор оценки.")
+        style.note(f"Нажмите на строку, {BESIDE} появится разбор оценки.")
         table = shortened(table)
-        picked = st.dataframe(
-            with_risk_colors(table, "risk_score", "amount"), hide_index=True, height=620, key="operations_table",
-            on_select="rerun", selection_mode="single-cell",
+        chosen = choose_row(
+            "operations", table, with_risk_colors(table, "risk_score", "amount"), "transaction_id", height=620,
             column_order=["risk_score", "transaction_id", "timestamp", "sender_account", "receiver_account",
                           "amount", "reasons"],
             column_config={
@@ -126,7 +133,7 @@ def operations(analysis: Analysis) -> None:
                 "reasons": st.column_config.TextColumn("Причины", width="large"),
             })
     with right:
-        operation(analysis, clicked_row(picked, table)["transaction_id"])
+        operation(analysis, chosen)
 
 
 def operation(analysis: Analysis, item_id: str) -> None:
@@ -134,7 +141,7 @@ def operation(analysis: Analysis, item_id: str) -> None:
     item, found = analysis.ledger.by_id[item_id], analysis.transfers[item_id]
     st.subheader(f"Операция {item.id}")
     style.html(style.score(found))
-    details = f"{text.moment(item.time)}, {item.city}, канал {item.channel}"
+    details = f"{text.moment(item.time)}, {item.city}, {CHANNELS.get(item.channel, f'канал {item.channel}')}"
     style.html(f'<p class="t-lead">{escape(item.sender)} → {escape(item.receiver)}, '
                f'<b>{text.money(item.amount)}</b><br><span class="t-note">{escape(details)}</span></p>')
     why(found)
@@ -168,12 +175,10 @@ def accounts(analysis: Analysis) -> None:
         return
     left, right = st.columns([5, 3], gap="large")
     with left:
-        style.note("Нажмите на строку, чтобы увидеть причины оценки.")
+        style.note(f"Нажмите на строку, {BESIDE} появятся причины оценки.")
         table = shortened(table)
-        picked = st.dataframe(
-            with_risk_colors(table, "risk_score", "received", "sent"), hide_index=True, height=620,
-            key="accounts_table",
-            on_select="rerun", selection_mode="single-cell",
+        chosen = choose_row(
+            "accounts", table, with_risk_colors(table, "risk_score", "received", "sent"), "account", height=620,
             column_order=["risk_score", "account", "role", "received", "sent", "transfers", "reasons"],
             column_config={
                 "risk_score": st.column_config.NumberColumn("Риск"), "account": "Счёт", "role": "Роль",
@@ -182,7 +187,7 @@ def accounts(analysis: Analysis) -> None:
                 "transfers": "Операций", "reasons": st.column_config.TextColumn("Причины", width="large"),
             })
     with right:
-        account(analysis, clicked_row(picked, table)["account"])
+        account(analysis, chosen)
 
 
 def account(analysis: Analysis, name: str) -> None:
@@ -201,8 +206,10 @@ def account(analysis: Analysis, name: str) -> None:
 def filtered(table: pd.DataFrame, columns: list[str], key: str) -> pd.DataFrame:
     """Поиск по словам и отбор по уровню риска."""
     left, right = st.columns([2, 3], vertical_alignment="bottom")
-    query = left.text_input("Поиск", placeholder="Счёт или номер операции", key=f"{key}_query").strip().lower()
-    levels = right.pills("Уровень риска", [HIGH, MEDIUM, LOW], selection_mode="multi", key=f"{key}_levels")
+    query = left.text_input("Поиск", placeholder="Счёт или номер операции",
+                            **state.keep_value(f"{key}_query", "")).strip().lower()
+    levels = right.pills("Уровень риска", [HIGH, MEDIUM, LOW], selection_mode="multi",
+                         **state.keep_value(f"{key}_levels", []))
     if levels:
         table = table[table["risk_level"].isin(levels)]
     if query:
@@ -217,25 +224,37 @@ def filtered(table: pd.DataFrame, columns: list[str], key: str) -> pd.DataFrame:
 def marked(analysis: Analysis) -> None:
     """Журнал того, что аналитик решил проверить, и разбор выбранной строки."""
     table = state.marks_table(analysis)
+    kept = "" if state.marks_error() else " Отметки хранятся на этом компьютере и останутся после перезапуска."
     if table.empty:
-        st.info("Пока ничего не отмечено. Нажмите «Отметить для проверки» у дела, операции или счёта. "
-                "Отметки останутся и после перезапуска.")
+        st.info(f"Пока ничего не отмечено. Нажмите «Отметить для проверки» у дела, операции или счёта.{kept}")
         return
+    style.lead(progress(table["итог"].tolist()))
     left, right = st.columns([5, 3], gap="large")
     with left:
-        style.note("Отметки хранятся на этом компьютере и останутся после перезапуска. Нажмите на строку, "
-                   "чтобы продолжить проверку.")
-        picked = st.dataframe(
-            with_risk_colors(table, "оценка"), hide_index=True, key="marks_table", on_select="rerun",
-            selection_mode="single-cell", column_order=["оценка", "что", "почему", "отмечено"],
+        style.note(f"Нажмите на строку, чтобы продолжить проверку.{kept}")
+        chosen = choose_row(
+            "marks", table, with_risk_colors(table, "оценка"), "номер",
+            column_order=["оценка", "что", "итог", "почему", "отмечено"],
             column_config={
-                "что": "Что отмечено", "оценка": st.column_config.NumberColumn("Оценка"),
+                "что": "Что отмечено", "оценка": st.column_config.NumberColumn("Оценка"), "итог": "Итог",
                 "почему": st.column_config.TextColumn("Почему", width="large"),
                 "отмечено": st.column_config.DatetimeColumn("Отмечено", format="DD.MM.YYYY HH:mm")})
         st.download_button("Скачать список", table.drop(columns="номер").to_csv(index=False).encode("utf-8-sig"),
                            "trace-lite-marks.csv", "text/csv", icon=":material/download:", on_click="ignore")
     with right:
-        details(analysis, clicked_row(picked, table)["номер"])
+        details(analysis, chosen)
+
+
+def progress(outcomes: Sequence[str]) -> str:
+    """Сколько отметок уже проверено и как часто подозрение подтверждалось."""
+    checked = [outcome for outcome in outcomes if outcome != state.IN_PROGRESS]
+    if not checked:
+        return ("Когда закончите проверку, ответьте, подтвердилось ли подозрение. Оценку ответ не меняет, зато будет "
+                "видно, сколько тревог верны на ваших данных.")
+    right = checked.count(CONFIRMED)
+    share = f", это {text.percent(right / len(checked))}" if len(checked) >= ENOUGH else ""
+    return (f"Проверено {len(checked)} из {len(outcomes)}. Подозрение подтвердилось: {right} из {len(checked)}{share}. "
+            "Оценку эти ответы не меняют.")
 
 
 def details(analysis: Analysis, item: str) -> None:
@@ -257,7 +276,7 @@ def case_details(analysis: Analysis, scheme: Scheme) -> None:
     found = analysis.riskiest(scheme)
     st.subheader(scheme.name)
     style.html(style.score(found))
-    style.html(f"<p>{escape(scheme.story)}</p><p><b>Что проверить.</b> {escape(ADVICE[scheme.kind].check)}</p>")
+    style.html(f"<p>{escape(scheme.story)}</p><p><b>Что проверить.</b> {escape(advice_for(scheme).check)}</p>")
     with st.container(horizontal=True):
         if st.button("Открыть на графе", key="marked_case", icon=":material/account_tree:"):
             state.show_case(scheme.id)

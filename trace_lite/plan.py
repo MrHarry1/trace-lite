@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -106,10 +106,10 @@ class Plan:
 
 def build_plan(
     analysis: Analysis, available: timedelta, per_operation: timedelta,
-    order: str = BY_RISK, border: int = LEVEL_HIGH,
+    order: str = BY_RISK, border: int = LEVEL_HIGH, checked: Collection[str] = (),
 ) -> Plan:
-    """Расставляет дела с оценкой от border и считает, сколько времени уйдёт на каждое."""
-    scored = (Task(scheme, analysis.riskiest(scheme).score) for scheme in analysis.schemes)
+    """Расставляет дела с оценкой от border и считает, сколько времени уйдёт на каждое. Проверенные не берёт."""
+    scored = (Task(scheme, analysis.riskiest(scheme).score) for scheme in analysis.schemes if scheme.id not in checked)
     tasks = sorted((task for task in scored if task.score >= border), key=ORDERS[order], reverse=True)
     steps: list[Step] = []
     seen: set[str] = set()

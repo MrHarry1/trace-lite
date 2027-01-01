@@ -1,7 +1,7 @@
 """Страница «План»: с чего начать, что изменится от настроек и сколько времени это экономит."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import timedelta
 
 import pandas as pd
@@ -22,9 +22,9 @@ NOTICEABLE = 0.01  # разница в доле денег, о которой с
 def settings() -> tuple[timedelta, timedelta, str, int]:
     """Сколько есть времени, сколько уходит на операцию, с чего начинать и какие дела брать."""
     hours_place, minutes_place, order_place, border_place = st.columns([2, 2, 4, 3], vertical_alignment="bottom")
-    hours = hours_place.number_input("Часов на проверку", 1, 999, **state.keep_number("plan_hours", HOURS))
+    hours = hours_place.number_input("Часов на проверку", 1, 999, **state.keep_value("plan_hours", HOURS))
     minutes = minutes_place.number_input(
-        "Минут на одну операцию", 1, 240, **state.keep_number("plan_minutes", MINUTES),
+        "Минут на одну операцию", 1, 240, **state.keep_value("plan_minutes", MINUTES),
         help="По опросу MRC Global Fraud Survey ручная проверка одной операции занимает в среднем 5,6 минуты. "
              "Поставьте время своей команды.")
     order = order_place.segmented_control("В каком порядке", ORDERS, **state.keep("plan_order", list(ORDERS)))
@@ -36,12 +36,13 @@ def settings() -> tuple[timedelta, timedelta, str, int]:
 # --- План на это время --------------------------------------------------------------------------
 
 
-def headline(plan: Plan) -> None:
+def headline(plan: Plan, checked: int) -> None:
     """Главный вывод: сколько дел помещается в это время."""
     hours = text.plural(round(plan.available.total_seconds() / 3600), "час", "часа", "часов")
     if not plan.steps:
-        st.title("Проверять пока нечего")
-        style.lead("Дел с такой оценкой в файле нет. Выберите другую границу или откройте другой файл.")
+        st.title("Проверять больше нечего" if checked else "Проверять пока нечего")
+        style.lead("Дел с такой оценкой не осталось." if checked else
+                   "Дел с такой оценкой в файле нет. Выберите другую границу или откройте другой файл.")
     elif not plan.later:
         st.title(f"За {hours} вы успеете проверить всё")
         style.lead(f"{text.plural(len(plan.steps), 'дело займёт', 'дела займут', 'дел займут')} "
@@ -51,6 +52,8 @@ def headline(plan: Plan) -> None:
         style.lead(f"Это {text.percent(plan.share)} денег, которые вошли в подозрительные дела: "
                    f"{text.money_short(plan.covered)} из {text.money_short(plan.amount)}. "
                    f"На все дела нужно {text.work_time(plan.needed)}.")
+    if checked:
+        style.note(f"Уже проверено дел: {checked}. В план они не входят.")
 
 
 def scenarios(plans: dict[str, Plan], chosen: str) -> None:
@@ -62,6 +65,10 @@ def scenarios(plans: dict[str, Plan], chosen: str) -> None:
     plan = plans[chosen]
     if not plan.later:
         style.paragraphs([("Времени хватает на всё.", "Порядок не важен: вы посмотрите все дела.")])
+        return
+    if not any(one.done for one in plans.values()):
+        style.paragraphs([("За это время не закончить ни одного дела.",
+                           f"На первое нужно {text.work_time(plan.steps[0].spent)}.")])
         return
     best = max(plans, key=lambda order: plans[order].share)
     work, money = 1 - plans[best].spent / plan.needed, 1 - plans[best].share
@@ -125,11 +132,12 @@ def queue(plan: Plan) -> None:
 # --- Что изменит граница ------------------------------------------------------------------------
 
 
-def borders(analysis: Analysis, per_operation: timedelta) -> None:
+def borders(analysis: Analysis, per_operation: timedelta, checked: Collection[str]) -> None:
     """Сколько работы и находок даёт каждая граница оценки."""
     st.subheader("Если сдвинуть границу оценки")
     selections = state.selections()
-    plans = {border: build_plan(analysis, timedelta(), per_operation, border=border) for border in sorted(BORDERS)}
+    plans = {border: build_plan(analysis, timedelta(), per_operation, border=border, checked=checked)
+             for border in sorted(BORDERS)}
     left, right = st.columns([5, 4], gap="large")
     with left:
         numbers_table("borders", ("Оценка от", "Дел", "Время", "Верных тревог", "Найдено"), [
@@ -171,7 +179,7 @@ def effect(analysis: Analysis, per_operation: timedelta) -> None:
     st.subheader("Что экономит TRACE Lite на каждых 1000 операций")
     left, right = st.columns([3, 1], gap="large", vertical_alignment="center")
     cost = right.number_input(
-        "Час работы аналитика, ₸", 0, 1_000_000, step=100, **state.keep_number("hour_cost", HOUR_COST),
+        "Час работы аналитика, ₸", 0, 1_000_000, step=100, **state.keep_value("hour_cost", HOUR_COST),
         help="Средняя зарплата в финансах и страховании в III квартале 2026 года: 974 773 ₸ в месяц, это около "
              "5 600 ₸ за час (Бюро национальной статистики). Поставьте свою.")
     with left:
@@ -206,9 +214,10 @@ else:
     top = st.container()  # вывод стоит над настройками, но зависит от них
     st.space("small")
     available, per_operation, order, border = settings()
-    plans = {name: build_plan(current.analysis, available, per_operation, name, border) for name in ORDERS}
+    checked = {scheme.id for scheme in current.analysis.schemes} & state.outcomes().keys()
+    plans = {name: build_plan(current.analysis, available, per_operation, name, border, checked) for name in ORDERS}
     with top:
-        headline(plans[order])
+        headline(plans[order], len(checked))
     if plans[order].steps:
         left, right = st.columns([5, 4], gap="large")
         with left:
@@ -218,6 +227,6 @@ else:
             scenarios(plans, order)
         queue(plans[order])
     st.space("small")
-    borders(current.analysis, per_operation)
+    borders(current.analysis, per_operation, checked)
     st.space("small")
     effect(current.analysis, per_operation)

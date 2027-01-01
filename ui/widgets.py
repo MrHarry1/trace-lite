@@ -4,41 +4,62 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from html import escape
+from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 from pandas.io.formats.style import Styler
-from streamlit.elements.arrow import DataframeState
 
 from trace_lite import text
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LEVEL_HIGH, LOW, MEDIUM, level_of
 from trace_lite.ledger import Transfer
+from trace_lite.marks import CLEARED, CONFIRMED
 from trace_lite.network import View, scheme_view
 from trace_lite.schemes.base import Scheme
 from trace_lite.scoring import Assessment
 from ui import network_figures, state, style
 
 MAX_ROWS = 5_000  # больше строк браузеру тяжело, а поиск всё равно идёт по всему файлу
+ANSWERS = {"": "Проверяем", CONFIRMED: "Да", CLEARED: "Нет"}  # итог отметки и ответ на вопрос о нём
 
 
 def ask_for_file() -> None:
-    """Экран для страниц, которым нужен открытый файл."""
+    """Экран для страниц, которым нужен открытый файл. Его видно и после обновления страницы в браузере."""
     st.title("Сначала откройте файл")
-    style.lead("Загрузите CSV с операциями или откройте демо-файл на странице «Данные».")
-    if st.button("Перейти к данным", type="primary"):
-        st.switch_page("ui/pages/data.py")
+    style.lead("Программа держит файл только в открытой вкладке. Если вы обновили страницу, откройте его снова: "
+               "отметки никуда не делись.")
+    with st.container(horizontal=True):
+        st.button("Открыть демо-файл организаторов", type="primary", on_click=state.open_demo)
+        if st.button("Выбрать свой файл"):
+            st.switch_page("ui/pages/data.py")
+
+
+def trial_reminder() -> None:
+    """Напоминает, что открыт файл со спрятанной схемой, и возвращает прежний."""
+    name = state.before_trial()
+    if name is None:
+        return
+    with st.container(horizontal=True, vertical_alignment="center", border=True, key="trial_reminder"):
+        style.html('<p style="margin: 0">Сейчас открыт демо-файл, в который на странице «Испытание» спрятали '
+                   "схему.</p>")
+        st.button(f"Вернуться к файлу {name}", icon=":material/undo:", on_click=state.leave_trial)
 
 
 def mark_button(item: str, kind: str, score: int, reason: str, *, is_wide: bool = False) -> None:
-    """Кнопка «Отметить для проверки». Повторное нажатие снимает отметку."""
+    """Кнопка «Отметить для проверки» и, когда отметка стоит, вопрос об итоге. Повторное нажатие её снимает."""
     is_marked = item in state.marks()
     st.button(
         "Снять отметку" if is_marked else "Отметить для проверки", key=f"mark_{item}",
         icon=":material/bookmark_added:" if is_marked else ":material/bookmark:",
         on_click=state.toggle_mark, args=(item, kind, score, reason),
         width="stretch" if is_wide else "content")
+    if is_marked:
+        key = f"outcome_{item}"
+        st.session_state[key] = state.marks()[item].outcome
+        st.segmented_control("Подозрение подтвердилось?", list(ANSWERS), format_func=ANSWERS.get, key=key,
+                             required=True, on_change=lambda: state.set_outcome(item, st.session_state[key]))
 
 
 def shortened(table: pd.DataFrame, hint: str = "Остальные можно найти поиском.") -> pd.DataFrame:
@@ -60,18 +81,30 @@ def spaced(table: pd.DataFrame, *sums: str) -> Styler:
     return table.style.format(text.amount, subset=list(sums))
 
 
-def with_risk_colors(table: pd.DataFrame, column: str, *sums: str) -> Styler:
-    """Окрашивает колонку с оценками: красный высокий риск, янтарный средний, серый низкий."""
+def with_risk_colors(table: pd.DataFrame, columns: str | list[str], *sums: str) -> Styler:
+    """Окрашивает колонки с оценками: красный высокий риск, янтарный средний, серый низкий."""
     def color(score: int) -> str:
         level = level_of(score)
         return f"background-color: {style.TINT[level]}; color: {style.TEXT[level]}; font-weight: 600"
-    return spaced(table, *sums).map(color, subset=[column])
+    return spaced(table, *sums).map(color, subset=[columns] if isinstance(columns, str) else columns)
 
 
-def clicked_row(event: DataframeState, table: pd.DataFrame) -> pd.Series:
-    """Строка таблицы, на которую нажали. Пока не нажали или строку убрал фильтр, это первая строка."""
+def choose_row(name: str, table: pd.DataFrame, styled: Styler, first: str, **look: Any) -> str:
+    """Таблица, в которой нажимают на строку. Возвращает номер из колонки first.
+
+    Пока не нажали или строку убрал фильтр, это верхняя строка. Выбор не теряется при переходе
+    между страницами: таблица открывается с той же выбранной строкой.
+    """
+    numbers, kept = table[first].tolist(), f"{name}_row"
+    before = st.session_state.get(kept)
+    event = st.dataframe(
+        styled, hide_index=True, key=f"{name}_table", on_select="rerun", selection_mode="single-cell",
+        selection_default={"selection": {"cells": [(numbers.index(before), first)]}} if before in numbers else None,
+        **look)
     cells = event.selection.cells
-    return table.iloc[cells[0][0] if cells and cells[0][0] < len(table) else 0]
+    chosen = numbers[cells[0][0] if cells and cells[0][0] < len(numbers) else 0]
+    st.session_state[kept] = chosen
+    return chosen
 
 
 def why(found: Assessment) -> None:

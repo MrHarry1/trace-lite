@@ -1,4 +1,7 @@
-"""Отметки аналитика: что он решил проверить. Хранятся на этом компьютере и переживают перезапуск.
+"""Отметки аналитика: что он решил проверить и чем проверка кончилась. Хранятся на этом компьютере.
+
+Итог оценку не меняет: она считается по правилам и одинакова у всех. Но по итогам видно, сколько тревог
+на настоящих данных оказались верными.
 
 У каждого набора операций свой список. Узнаём его по самим операциям, поэтому другое имя файла,
 кодировка или порядок строк отметкам не мешают. Если изменилась хоть одна операция, это уже другие данные.
@@ -16,6 +19,9 @@ from threading import Lock
 
 import pandas as pd
 
+CONFIRMED, CLEARED = "подтвердилось", "не подтвердилось"  # чем кончилась проверка
+ONLY_ON_SCREEN = "Пока новые отметки видны только на экране и после перезапуска пропадут."
+
 _changing = Lock()  # вкладки браузера работают в одной программе и не должны писать одновременно
 
 
@@ -31,6 +37,12 @@ class Mark:
     score: int
     reason: str
     time: datetime
+    outcome: str = ""  # пусто, пока проверка не закончена
+
+
+def apply(marks: Mapping[str, Mark], changes: Mapping[str, Mark | None]) -> dict[str, Mark]:
+    """Список отметок после изменений. Изменённая отметка остаётся на своём месте."""
+    return {item: mark for item, mark in {**marks, **changes}.items() if mark}
 
 
 class MarkBook:
@@ -46,27 +58,24 @@ class MarkBook:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
             return {
                 item: Mark(str(mark["kind"]), int(mark["score"]), str(mark["reason"]),
-                           datetime.fromisoformat(mark["time"]))
+                           datetime.fromisoformat(mark["time"]), str(mark.get("outcome", "")))
                 for item, mark in saved.items()
             }
         except FileNotFoundError:
             return {}
         except OSError as error:
-            raise MarksError(f"Не удалось прочитать отметки из {self.path}.") from error
+            raise MarksError(f"Не удалось прочитать отметки из {self.path}. {ONLY_ON_SCREEN}") from error
         except (ValueError, KeyError, TypeError, AttributeError) as error:
-            raise MarksError(f"Файл с отметками испорчен: {self.path}. Удалите его, и список начнётся заново.") \
-                from error
+            raise MarksError(f"Файл с отметками испорчен: {self.path}. Удалите его, и список начнётся заново. "
+                             f"{ONLY_ON_SCREEN}") from error
 
-    def change(self, item: str, mark: Mark | None) -> dict[str, Mark]:
-        """Ставит отметку, а без неё снимает прежнюю. Возвращает новый список.
+    def change(self, changes: Mapping[str, Mark | None]) -> dict[str, Mark]:
+        """Ставит отметки, а вместо None снимает прежние. Возвращает новый список.
 
         Перед записью список читается заново: его могли изменить в соседней вкладке.
         """
         with _changing:
-            marks = self.load()
-            marks.pop(item, None)
-            if mark:
-                marks[item] = mark
+            marks = apply(self.load(), changes)
             self._save(marks)
         return marks
 
@@ -81,5 +90,4 @@ class MarkBook:
             draft.write_text(content, encoding="utf-8")
             draft.replace(self.path)
         except OSError as error:
-            raise MarksError(f"Не удалось сохранить отметки в {self.path.parent}. "
-                             "Они видны на экране, но после перезапуска пропадут.") from error
+            raise MarksError(f"Не удалось сохранить отметки в {self.path.parent}. {ONLY_ON_SCREEN}") from error

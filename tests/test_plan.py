@@ -99,3 +99,12 @@ def test_simple_rules_alarm_on_any_single_reason(book):
     alarms = simple_rules(book.analyze().transactions)
     assert {night, large} <= alarms
     assert calm not in alarms
+
+
+def test_checked_cases_leave_the_plan(demo):
+    before = build_plan(demo, DAY, CHECK)
+    first = before.steps[0]
+    after = build_plan(demo, DAY, CHECK, checked={first.task.case.id})
+    assert len(after.steps) == len(before.steps) - 1
+    assert first.task.case not in [step.task.case for step in after.steps]
+    assert after.needed == before.needed - first.operations * CHECK

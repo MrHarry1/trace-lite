@@ -88,8 +88,8 @@ def scheme_figure(view: View, scheme: Scheme, analysis: Analysis, *, is_narrow: 
 
 
 def turned(view: View, scheme: Scheme) -> View | None:
-    """Цепочка сверху вниз для узкого экрана. Круг или столбец из нескольких счетов так не нарисовать."""
-    if scheme.kind == RING or max(columns(view).values()) > 1:
+    """Цепочка сверху вниз для узкого экрана. Круг, столбец счетов и пучок стрелок так не нарисовать."""
+    if scheme.kind == RING or max(columns(view).values()) > 1 or max(_pairs(scheme).values()) > 1:
         return None
     return replace(view, positions={name: (0.0, -x) for name, (x, _) in view.positions.items()})
 

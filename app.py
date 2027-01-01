@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from ui import state, style
+from ui import state, style, widgets
 
 st.set_page_config(page_title="TRACE Lite", page_icon="static/icon.svg", layout="wide")
 st.logo("static/logo.svg", size="large")
@@ -21,5 +21,7 @@ page = st.navigation(
 )
 if problem := state.marks_error():
     st.warning(problem)
+if page.url_path != "trial":
+    widgets.trial_reminder()
 page.run()
 style.footer()

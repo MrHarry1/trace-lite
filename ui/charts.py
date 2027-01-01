@@ -50,8 +50,10 @@ def history_figure(analysis: Analysis, item: Transfer) -> go.Figure:
     ))
     figure.add_hline(y=usual.amount, line={"color": MUTED, "width": 1.5, "dash": "dot"})
     first, last = outgoing[0].time, outgoing[-1].time
-    pad = max((last - first) * 0.08, pd.Timedelta(hours=12))
-    figure.update_xaxes(range=[first - pad, last + pad], tickformat="%d.%m", nticks=5)
+    is_short = last - first < pd.Timedelta(days=3)  # иначе под осью трижды стояло бы одно и то же число
+    pad = max((last - first) * 0.08, pd.Timedelta(hours=1 if is_short else 12))
+    figure.update_xaxes(range=[first - pad, last + pad], nticks=4 if is_short else 5,
+                        tickformat="%d.%m %H:%M" if is_short else "%d.%m")
     amounts = [other.amount for other in outgoing] + [usual.amount]
     ticks = [value for power in range(2, 9) for value in (10 ** power, 3 * 10 ** power)
              if min(amounts) * 0.5 <= value <= max(amounts) * 2]

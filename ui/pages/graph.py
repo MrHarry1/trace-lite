@@ -6,7 +6,7 @@ from html import escape
 import streamlit as st
 
 from trace_lite import assistant, roles, text
-from trace_lite.advice import ADVICE, VICTIM_NOTE, Advice, account_advice, doubt
+from trace_lite.advice import VICTIM_NOTE, Advice, account_advice, advice_for, doubt
 from trace_lite.analysis import Analysis
 from trace_lite.network import Group, account_view, group_view
 from trace_lite.report import account_report, scheme_report
@@ -54,7 +54,7 @@ def case(analysis: Analysis) -> None:
         style.html(f"<p>{escape(scheme.story)}</p>")
         if why_not_high := doubt(analysis, scheme):
             style.html(f"<p><b>Почему не высокий риск.</b> {escape(why_not_high)}</p>")
-        advice(ADVICE[scheme.kind])
+        advice(advice_for(scheme))
         mark_button(scheme.id, "дело", found.score, scheme.story, is_wide=True)
         st.download_button("Скачать отчёт PDF", scheme_report(analysis, scheme), f"trace-lite-{scheme.id}.pdf",
                            "application/pdf", icon=":material/download:", on_click="ignore", width="stretch")
@@ -121,9 +121,10 @@ def explanation(analysis: Analysis, name: str) -> None:
         is_asked = st.button("Объясни этот счёт", icon=":material/article:")
         with st.popover("Подключить нейросеть"):
             key = st.text_input("Ключ Anthropic API", type="password", key="api_key") or assistant.saved_key()
-            style.note("Без ключа объяснение собирается по шаблону. С ключом его пишет модель Claude: в неё уходят "
-                       "только посчитанные признаки, номера счетов заменены на условные. Ключ хранится до закрытия "
-                       "страницы, запросы сервис хранит до 30 дней.")
+            style.note("Без ключа объяснение собирается по шаблону. С ключом его пишет модель Claude. В неё уходят "
+                       f"посчитанные признаки и до {assistant.TRANSFERS_FOR_MODEL} операций: сумма, время и оценка. "
+                       "Номера счетов и операций заменены на условные. Ключ хранится до закрытия страницы, запросы "
+                       "сервис хранит до 30 дней.")
     if is_asked:
         drafts[name] = assistant.explain(analysis, name), "Собрано по шаблону из признаков счёта, без нейросети"
         if key:
@@ -161,15 +162,17 @@ def network(file: state.Opened) -> None:
     with right:
         if group:
             style.html(f"<p><b>{text.plural(len(group.accounts), 'счёт', 'счёта', 'счетов')}</b> связаны рискованными "
-                       f"переводами на {text.money(group.amount)}. Эти дела стоит проверять вместе.</p>")
+                       f"переводами на {text.money(group.amount)}."
+                       f"{' Эти дела стоит проверять вместе.' if len(group.schemes) > 1 else ''}</p>")
             case_buttons(group.schemes, "group")
         else:
             style.html(
-                f"<p>Красные стрелки: операции с оценкой 70 и выше. Они распадаются на "
+                f"<p>Красные стрелки: операции с высоким риском, от 70 из 100. Они распадаются на "
                 f"<b>{text.plural(len(groups), 'группу', 'группы', 'групп')}</b>.</p>"
                 "<p>Группа объединяет счета, которые связаны рискованными переводами теснее, чем с остальными. "
                 "Внутри одной группы бывает несколько дел: например, один и тот же счёт участвует в круге "
-                "и в ночной серии.</p><p>Выберите группу в списке сверху или нажмите на узел, чтобы открыть счёт.</p>")
+                "и в ночной серии.</p><p>Выберите группу в списке сверху"
+                + ("" if state.is_phone() else " или нажмите на узел, чтобы открыть счёт") + ".</p>")
 
 
 def group_title(group: Group) -> str:

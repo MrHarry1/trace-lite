@@ -64,7 +64,11 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-key img {{ flex: none; }}
 
 .st-key-knobs [data-testid="stSliderTickBar"] {{ display: none; }}  /* крайние значения ложатся на точки */
+@media (min-width: 761px) {{ .st-key-beside {{ position: sticky; top: 5rem; }} }}  /* ответ рядом с любым ползунком */
 .t-dots {{ display: flex; justify-content: space-between; margin-top: -0.35rem; }}
+.t-dots .count {{ border: 0; display: flex; justify-content: center; height: auto; white-space: nowrap;
+  color: {MUTED}; font-size: 0.8125rem; font-style: normal; font-variant-numeric: tabular-nums; }}
+.t-dots .count.other {{ color: {ACCENT}; font-weight: 700; }}
 :is(.t-dots, .t-dot-key) i {{ width: 10px; height: 10px; border-radius: 50%; border: 2px solid; flex: none; }}
 :is(.t-dots, .t-dot-key) .whole {{ background: currentColor; }}
 :is(.t-dots, .t-dot-key) .part {{ background: linear-gradient(90deg, currentColor 50%, transparent 50%); }}
@@ -115,15 +119,15 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 [class*="st-key-numbers"] :is(th, td):not(:first-child) {{ text-align: right !important; }}
 @media (max-width: 640px) {{
   [class*="st-key-numbers"] :is(th, td) {{ font-size: 0.75rem; padding: 0.4rem 0.25rem !important; }}
-  /* Широкие таблицы страницы «Метод»: строка превращается в карточку, под названием условие или три числа. */
-  :is(.st-key-rules, .st-key-borders) thead {{ display: none; }}
-  :is(.st-key-rules, .st-key-borders) tr {{ display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1rem;
-    padding: 0.6rem 0.75rem; border-bottom: 1px solid {LINE}; }}
-  :is(.st-key-rules, .st-key-borders) tr:last-child {{ border-bottom: 0; }}
-  :is(.st-key-rules, .st-key-borders) :is(th, td) {{ border: 0 !important; padding: 0 !important; }}
-  :is(.st-key-rules, .st-key-borders) th {{ color: {INK} !important; font-weight: 600 !important; }}
-  .st-key-rules td:nth-of-type(1) {{ grid-area: 2 / 1 / 3 / 3; }}
-  .st-key-rules td:nth-of-type(2) {{ grid-area: 1 / 2; }}
+  /* Широкие таблицы: строка превращается в карточку. Первым стоит название, под ним остальное. */
+  :is(.st-key-columns, .st-key-rules, .st-key-borders) thead {{ display: none; }}
+  :is(.st-key-columns, .st-key-rules, .st-key-borders) tr {{ display: grid; grid-template-columns: 1fr auto;
+    gap: 0.2rem 1rem; padding: 0.6rem 0.75rem; border-bottom: 1px solid {LINE}; }}
+  :is(.st-key-columns, .st-key-rules, .st-key-borders) tr:last-child {{ border-bottom: 0; }}
+  :is(.st-key-columns, .st-key-rules, .st-key-borders) :is(th, td) {{ border: 0 !important; padding: 0 !important; }}
+  :is(.st-key-columns, .st-key-rules, .st-key-borders) th {{ color: {INK} !important; font-weight: 600 !important; }}
+  :is(.st-key-columns, .st-key-rules) td:nth-of-type(1) {{ grid-area: 2 / 1 / 3 / 3; }}
+  :is(.st-key-columns, .st-key-rules) td:nth-of-type(2) {{ grid-area: 1 / 2; }}
   .st-key-rules td:nth-of-type(n + 3) {{ display: none; }}
   .st-key-borders tr {{ grid-template-columns: repeat(3, 1fr); }}
   .st-key-borders th {{ grid-column: 1 / -1; }}

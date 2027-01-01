@@ -9,6 +9,10 @@ import pytest
 from conftest import DEMO, NOON, ROOT, Book
 from streamlit.testing.v1 import AppTest
 
+from trace_lite.codes import STRUCTURING
+from trace_lite.marks import CONFIRMED
+from ui.charts import history_figure
+
 PAGES = {
     "Риски": "ui/pages/risks.py", "Граф": "ui/pages/graph.py",
     "План": "ui/pages/plan.py", "Испытание": "ui/pages/trial.py", "Метод": "ui/pages/method.py",
@@ -57,6 +61,13 @@ def section(app: AppTest, name: str) -> AppTest:
     return app
 
 
+def press(app: AppTest, label: str) -> AppTest:
+    """Нажимает первую кнопку с такой надписью."""
+    next(button for button in app.button if button.label == label).click().run()
+    assert not app.exception
+    return app
+
+
 @pytest.fixture
 def opened() -> AppTest:
     """Приложение с открытым демо-файлом."""
@@ -81,7 +92,7 @@ def test_demo_file_shows_the_main_numbers(opened):
 
 def test_uploaded_file_gives_the_same_result():
     app = upload(start(), "transactions.csv", DEMO.read_bytes())
-    assert "102 операции с оценкой 70 и выше" in words(app)
+    assert "102 операции с высоким риском: от 70 из 100" in words(app)
 
 
 @pytest.mark.parametrize(("content", "message"), [
@@ -104,11 +115,14 @@ def test_rows_with_mistakes_are_listed():
 
 
 def test_pages_ask_for_a_file_first():
+    """Так выглядит и страница после обновления в браузере. Демо-файл открывается прямо с неё."""
     app = start()
     for page in ("Риски", "Граф", "План"):
         app.switch_page(PAGES[page]).run()
         assert not app.exception
         assert app.title[0].value == "Сначала откройте файл"
+    press(app, "Открыть демо-файл организаторов")
+    assert title(app) == "За 8 часов вы проверите 13 из 27 дел"
 
 
 @pytest.mark.parametrize("name", ["Дела", "Уточнить", "Операции", "Счета", "Отмеченные"])
@@ -206,6 +220,32 @@ def test_marks_are_there_after_a_restart(opened):
     assert again.dataframe[0].value["номер"].tolist() == marked[1:]
 
 
+def test_answer_after_the_check_moves_the_case_out_of_the_way(opened):
+    """Проверенное дело стоит в конце очереди, в план не входит, а оценка у него прежняя."""
+    section(opened, "Дела").button(key="mark_chain-T000433").click().run()
+    assert opened.segmented_control(key="outcome_chain-T000433").value == ""
+    opened.segmented_control(key="outcome_chain-T000433").set_value(CONFIRMED).run()
+    assert "Проверено дел: 1 из 27" in words(opened)
+    assert not [button for button in opened.button if button.key == "open_chain-T000433"]  # ушло из первых восьми
+    opened.switch_page(PAGES["План"]).run()
+    assert title(opened).endswith("из 26 дел")
+    assert "Уже проверено дел: 1" in words(opened)
+    table = section(opened, "Отмеченные").dataframe[0].value
+    assert table[["оценка", "итог"]].values.tolist() == [[98, CONFIRMED]]
+    assert "Подозрение подтвердилось: 1 из 1" in words(opened)
+
+
+def test_mark_that_was_not_saved_is_saved_with_the_next_one(opened, marks_folder):
+    marks_folder.write_text("здесь лежит файл, папку не создать", encoding="utf-8")
+    section(opened, "Дела").button(key="mark_chain-T000433").click().run()
+    assert "после перезапуска пропадут" in opened.warning[0].value
+    marks_folder.unlink()
+    opened.button(key="mark_split_merge-T000803").click().run()
+    assert not opened.warning
+    assert section(upload(start(), "копия.csv", DEMO.read_bytes()), "Отмеченные").dataframe[0].value[
+        "номер"].tolist() == ["chain-T000433", "split_merge-T000803"]
+
+
 def test_damaged_marks_do_not_stop_the_work(opened, marks_folder):
     section(opened, "Дела").button(key="mark_chain-T000433").click().run()
     saved, = marks_folder.iterdir()
@@ -297,6 +337,36 @@ def test_choice_survives_moving_between_pages(opened):
     assert opened.selectbox[0].value == "ring-T000367"
 
 
+def test_search_survives_moving_between_pages(opened):
+    section(opened, "Операции").text_input[0].set_value("acc0214").run()
+    found = opened.dataframe[0].value["transaction_id"].tolist()
+    assert 0 < len(found) < 1000
+    opened.switch_page(PAGES["Метод"]).run()
+    opened.switch_page(PAGES["Риски"]).run()
+    assert opened.dataframe[0].value["transaction_id"].tolist() == found
+    again = section(upload(opened.switch_page("ui/pages/data.py").run(), "другой.csv", DEMO.read_bytes()), "Операции")
+    assert len(again.dataframe[0].value) == 1000  # в новом файле поиск пустой
+
+
+def test_series_between_two_accounts_is_not_drawn_in_one_line(opened, monkeypatch, demo):
+    """На телефоне три перевода одному получателю слились бы в одну стрелку, поэтому рисунок остаётся широким."""
+    series = next(scheme for scheme in demo.schemes if scheme.kind == STRUCTURING)
+    monkeypatch.setattr("ui.state.is_phone", lambda: True)
+    opened.switch_page(PAGES["Граф"]).run()
+    opened.selectbox[0].select(series.id).run()
+    assert "Рисунок шире экрана" in words(opened)
+
+
+def test_axis_of_one_day_shows_hours(demo):
+    """Иначе под осью трижды стояло бы одно и то же число."""
+    spans = {False: [], True: []}
+    for items in demo.ledger.outgoing.values():
+        spans[items[-1].time - items[0].time < timedelta(days=3)].append(items[0])
+    for is_short, items in spans.items():
+        for item in items[:3]:
+            assert ("%H" in history_figure(demo, item).layout.xaxis.tickformat) == is_short
+
+
 # --- Испытание ----------------------------------------------------------------------------------
 
 
@@ -311,7 +381,7 @@ def trial() -> AppTest:
 def test_hidden_scheme_is_found_on_the_page(trial):
     shown = words(trial)
     assert "Схема найдена целиком: 4 операции из 4" in shown
-    assert "Посторонних переводов рядом: 6, в дело попало: 0" in shown
+    assert "Посторонних переводов рядом: 6, высокий риск по ошибке получили: 0" in shown
 
 
 def test_page_explains_which_border_is_crossed(trial):
@@ -339,8 +409,52 @@ def test_hidden_scheme_opens_on_the_graph(trial):
     assert "Они складываются в 28 дел" in words(trial)
 
 
+def test_file_opened_before_the_trial_is_one_click_away(opened):
+    """Раньше испытание молча заменяло открытый файл."""
+    upload(opened, "мой файл.csv", as_file(Book()))
+    press(opened.switch_page(PAGES["Испытание"]).run(), "Открыть на графе")
+    assert "спрятали схему" in words(opened)
+    press(opened, "Вернуться к файлу мой файл.csv")
+    assert "спрятали схему" not in words(opened)
+    opened.switch_page(PAGES["Риски"]).run()
+    assert opened.title[0].value == "Операций с высоким риском нет"
+
+
 def test_page_shows_honest_people_too(trial):
     assert "В список на проверку попали 2" in words(trial)
     table = trial.dataframe[1].value
     assert len(table) == 7
     assert set(table.loc[table["Риск"] >= 70, "История"]) == {"Аренда", "Машина"}
+
+
+@pytest.fixture
+def shifting(opened) -> AppTest:
+    """Вторая часть страницы «Испытание»: ползунки порогов."""
+    opened.switch_page(PAGES["Испытание"]).run()
+    opened.segmented_control[0].set_value("Сдвинуть пороги").run()
+    assert not opened.exception
+    return opened
+
+
+def test_moving_a_threshold_shows_what_changes(shifting):
+    assert "Сейчас в списке 102 операции и 27 дел" in words(shifting)
+    shifting.select_slider(key="shift_fan_in_senders_widget").set_value(12).run()
+    assert "Стало 81 операция вместо 102" in words(shifting)
+    table = shifting.dataframe[0].value
+    assert len(table) == 21
+    assert set(table["Что"]) == {"ушла"}
+    press(shifting, "Вернуть наши пороги")
+    assert "Сейчас в списке 102 операции и 27 дел" in words(shifting)
+
+
+def test_harmless_shift_says_so(shifting):
+    shifting.select_slider(key="shift_transit_minutes_widget").set_value(120).run()
+    assert "Список тот же: 102 операции и 27 дел" in words(shifting)
+    shifting.select_slider(key="shift_transit_minutes_widget").set_value(15).run()
+    assert "Операции те же, 102, но дел 49 вместо 27" in words(shifting)
+
+
+def test_numbers_under_the_slider_match_the_answer(shifting):
+    numbers = next(str(part.value) for part in shifting.html if 'title="12: 81' in str(part.value))
+    shown = re.findall(r'class="([\w ]+)" title="[^"]+">(\d+)', numbers)
+    assert shown[-2:] == [("count", "102"), ("count other", "81")]

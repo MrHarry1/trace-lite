@@ -18,7 +18,8 @@ EXAMPLE = "T000433"  # с этой операции начинается дел�
 def example() -> dict[str, str]:
     """Строка демо-файла как есть: пример в таблице не может разойтись с данными."""
     with state.DEMO.open(encoding="utf-8", newline="") as file:
-        return next(row for row in csv.DictReader(file) if row["transaction_id"] == EXAMPLE)
+        rows = list(csv.DictReader(file))
+    return next((row for row in rows if row["transaction_id"] == EXAMPLE), rows[0])
 
 
 def upload(place: str) -> None:
@@ -33,7 +34,8 @@ def upload(place: str) -> None:
             # Новый ключ даёт пустое поле: кнопка «Выбрать файл» снова на месте, даже если файл не подошёл.
             st.session_state["upload_attempt"] = attempt + 1
 
-    st.file_uploader("CSV с транзакциями", type=["csv", "txt"], key=key, on_change=opened)
+    # Excel здесь только для того, чтобы объяснить, как сохранить его в CSV: иначе браузер откажет молча.
+    st.file_uploader("CSV с транзакциями", type=["csv", "txt", "xlsx", "xls"], key=key, on_change=opened)
     st.button("Открыть демо-файл организаторов", on_click=state.open_demo, key=f"{place}_demo",
               type="primary" if place == "first" else "secondary")
 
@@ -51,12 +53,13 @@ def welcome() -> None:
         upload("first")
     with right:
         st.subheader("Какие колонки нужны в файле")
-        st.table(pd.DataFrame({
-            "Колонка": COLUMNS.keys(), "Что в ней": COLUMNS.values(),
-            "Пример": [example()[name] for name in COLUMNS],
-        }).set_index("Колонка"))
-        style.note(f"Пример: операция {EXAMPLE} из демо-файла. Без любой из этих колонок файл не откроется, "
-                   "и вы увидите, какой не хватает.")
+        with st.container(key="columns"):
+            st.table(pd.DataFrame({
+                "Колонка": COLUMNS.keys(), "Что в ней": COLUMNS.values(),
+                "Пример": [example()[name] for name in COLUMNS],
+            }).set_index("Колонка"))
+        style.note(f"Пример: операция {example()['transaction_id']} из демо-файла. Без любой из этих колонок файл "
+                   "не откроется, и вы увидите, какой не хватает.")
 
 
 def overview(file: state.Opened) -> None:
@@ -70,7 +73,7 @@ def overview(file: state.Opened) -> None:
         ("Операций", text.number(len(table))),
         ("Счетов", text.number(len(file.analysis.accounts))),
         ("Общая сумма", text.money(table["amount"].sum())),
-        ("Период", f"{text.day(first)} – {text.day(last)}"),
+        ("Период", text.period(first, last)),
         ("Строк с ошибками", text.number(len(problems))),
     ])
     if len(problems):
@@ -86,7 +89,7 @@ def overview(file: state.Opened) -> None:
         if state.marks() and st.button(f"Продолжить с отметок: {len(state.marks())}", icon=":material/bookmark:"):
             state.show_marks()
             st.switch_page("ui/pages/risks.py")
-        style.note(f"{text.plural(high, 'операция', 'операции', 'операций')} с оценкой 70 и выше.")
+        style.note(f"{text.plural(high, 'операция', 'операции', 'операций')} с высоким риском: от 70 из 100.")
 
     st.subheader("Операции по дням")
     st.plotly_chart(charts.days_figure(table), theme=None, config={"displayModeBar": False}, key="days")

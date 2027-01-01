@@ -115,3 +115,9 @@ def day(moment: datetime) -> str:
 def moment(value: datetime) -> str:
     """Дата и время: 15 ноября, 14:12."""
     return f"{day(value)}, {clock(value)}"
+
+
+def period(first: datetime, last: datetime) -> str:
+    """От и до: «1 ноября – 30 ноября». Год нужен, только если он сменился."""
+    years = ("", "") if first.year == last.year else (f"{NBSP}{first.year}", f"{NBSP}{last.year}")
+    return f"{day(first)}{years[0]} – {day(last)}{years[1]}"

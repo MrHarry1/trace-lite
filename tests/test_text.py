@@ -1,6 +1,6 @@
 """Формулировки: склонения, суммы и время."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -58,3 +58,8 @@ def test_money():
 def test_short_name():
     assert text.short_name("ACC0217") == "ACC0217"
     assert text.short_name("KZ750000000000012345") == "KZ750…12345"
+
+
+def test_year_is_shown_only_when_it_changes():
+    assert plain(text.period(datetime(2026, 11, 1), datetime(2026, 11, 30))) == "1 ноября – 30 ноября"
+    assert plain(text.period(datetime(2026, 12, 15), datetime(2027, 1, 20))) == "15 декабря 2026 – 20 января 2027"

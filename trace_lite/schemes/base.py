@@ -9,7 +9,7 @@ from datetime import datetime
 from trace_lite import roles
 from trace_lite.codes import NAMES
 from trace_lite.config import Config
-from trace_lite.ledger import Transfer
+from trace_lite.ledger import Transfer, in_order
 from trace_lite.scoring import Signal
 
 
@@ -24,10 +24,11 @@ class Scheme:
     roles: dict[str, str]  # счёт и его роль
     transfer_signals: dict[str, Signal] = field(repr=False)
     account_signals: dict[str, Signal] = field(repr=False)
+    center: str = ""  # счёт, вокруг которого собрана серия: с одной операции может начаться две
 
     @property
     def id(self) -> str:
-        return f"{self.kind}-{self.transfers[0].id}"
+        return "-".join(part for part in (self.kind, self.transfers[0].id, self.center) if part)
 
     @property
     def name(self) -> str:
@@ -58,7 +59,7 @@ def role_signal(kind: str, role: str, reason: str, config: Config) -> Signal:
 
 def by_time(items: Iterable[Transfer]) -> tuple[Transfer, ...]:
     """Операции в порядке времени."""
-    return tuple(sorted(items, key=lambda item: (item.time, item.id)))
+    return tuple(sorted(items, key=in_order))
 
 
 def split_series(

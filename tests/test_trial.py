@@ -71,7 +71,7 @@ def test_strangers_stay_out_of_the_case(demo, kind):
     total = repeat(demo, plot, plot.start, tries=5)
     assert total.whole == total.tries == 5
     assert total.strangers >= 5 * 6
-    assert total.mixed_in == 0
+    assert total.false_alarms == 0
 
 
 def test_the_file_itself_does_not_change(demo):

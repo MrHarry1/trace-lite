@@ -31,9 +31,10 @@ def everything_together(ledger: Ledger, profiles: dict[str, Profile]) -> set[str
     linked: set[str] = set()
     moving: set[str] = set()
     for income in ledger.transfers:
-        if not (ledger.is_large(income, DEFAULT) or income.id in moving) or profiles[income.sender].is_payroll:
+        is_worth_following = ledger.is_large(income, DEFAULT) or income.id in moving
+        if not is_worth_following or income.id in profiles[income.sender].payroll:
             continue
-        spent = [item for item in ledger.sent_after(income.receiver, income.time, HOUR)
+        spent = [item for item in ledger.sent_after(income, HOUR)
                  if item.receiver != income.sender and not profiles[item.receiver].is_merchant]
         needed = income.amount * LIMITS.transit_keep
         whole = next((item for item in spent if needed <= item.amount <= income.amount), None)
@@ -44,8 +45,8 @@ def everything_together(ledger: Ledger, profiles: dict[str, Profile]) -> set[str
     for outcome in ledger.transfers:
         if not ledger.is_large(outcome, DEFAULT) or profiles[outcome.receiver].is_merchant:
             continue
-        parts = [item for item in ledger.received_before(outcome.sender, outcome.time, HOUR)
-                 if item.sender != outcome.receiver and not profiles[item.sender].is_payroll]
+        parts = [item for item in ledger.received_before(outcome, HOUR)
+                 if item.sender != outcome.receiver and item.id not in profiles[item.sender].payroll]
         total = sum(item.amount for item in parts)
         if len(parts) > 1 and total * LIMITS.transit_keep <= outcome.amount <= total:
             linked |= {outcome.id, *(item.id for item in parts)}

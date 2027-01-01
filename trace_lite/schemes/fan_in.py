@@ -2,7 +2,8 @@
 
 Если собранное быстро ушло дальше, это похоже на сбор денег обманутых людей. Если ушла только
 часть, оценка средняя. Если суммы равные и остались на счёте, это похоже на складчину на подарок,
-и риск остаётся низким.
+и риск остаётся низким. Если один человек дал больше половины, это не сбор, а один перевод
+и мелочь вокруг него.
 
 Выводить могут и до конца сбора: пришло, ушло, пришло ещё. Поэтому идём по времени и
 засчитываем в вывод не больше того, что к этой минуте уже собрано.
@@ -39,7 +40,7 @@ def find_fan_in(ledger: Ledger, profiles: dict[str, Profile], config: Config) ->
     """Все сборы файла. Магазины и бизнес не считаем: им платят многие, и это нормально."""
     schemes = []
     for account, received in sorted(ledger.incoming.items()):
-        incoming = [item for item in received if not profiles[item.sender].is_payroll]  # зарплата не взнос
+        incoming = [item for item in received if item.id not in profiles[item.sender].payroll]  # зарплата не взнос
         rest = [] if profiles[account].is_merchant else list(incoming)
         while group := _widest_group(rest, config):
             taken = {item.id for item in group}
@@ -57,6 +58,23 @@ def _is_business(other_days: list[Transfer], config: Config) -> bool:
 
 
 def _widest_group(incoming: list[Transfer], config: Config) -> list[Transfer]:
+    """Самая широкая группа, в которой никто не дал больше половины денег."""
+    group = _widest_window(incoming, config)
+    (payer, most), = _paid_by(group).most_common(1) or [("", 0.0)]
+    if most * 2 <= sum(item.amount for item in group):
+        return group
+    return _widest_group([item for item in incoming if item.sender != payer], config)
+
+
+def _paid_by(group: list[Transfer]) -> Counter[str]:
+    """Сколько денег дал каждый отправитель."""
+    paid: Counter[str] = Counter()
+    for item in group:
+        paid[item.sender] += item.amount
+    return paid
+
+
+def _widest_window(incoming: list[Transfer], config: Config) -> list[Transfer]:
     """Группа поступлений с наибольшим числом отправителей в пределах окна. Из равных берём самую быструю."""
     window = timedelta(hours=config.thresholds.fan_in_hours)
     best: list[Transfer] = []
@@ -85,12 +103,10 @@ def _outcome(
     """Проверяет, ушли деньги дальше или остались на счёте."""
     limits, weights = config.thresholds, config.weights
     total = sum(item.amount for item in group)
-    paid: Counter[str] = Counter()
-    for item in group:
-        paid[item.sender] += item.amount
+    paid = _paid_by(group)
     until = group[-1].time + timedelta(hours=limits.cash_out_hours) - group[0].time
     sent = [  # покупки в магазине, мелочь и возврат денег плательщику выводом не считаем
-        item for item in ledger.sent_after(account, group[0].time, until)
+        item for item in ledger.sent_after(group[0], until)
         if item.amount >= total * limits.cash_out_part and not profiles[item.receiver].is_merchant
         and item.amount > paid[item.receiver]
     ]
@@ -142,6 +158,7 @@ def _describe(account: str, group: list[Transfer], outcome: _Outcome, config: Co
     total = sum(item.amount for item in group)
     senders = list(dict.fromkeys(item.sender for item in group))
     people = text.plural(len(senders), "счёт", "счёта", "счетов")
+    from_people = text.plural(len(senders), "счёта", "счетов", "счетов")
     span = text.duration(group[-1].time - group[0].time)
     fact = f"{people} за {span} перевели {text.money(total)}"
 
@@ -155,13 +172,13 @@ def _describe(account: str, group: list[Transfer], outcome: _Outcome, config: Co
     }
     account_roles = {account: role}
     account_signals = {
-        account: part(role, f"Получил {text.money(total)} от {len(senders)} счетов за {span}, {outcome.story}")}
+        account: part(role, f"Получил {text.money(total)} от {from_people} за {span}, {outcome.story}")}
     for item in outcome.withdrawals:
         transfer_signals[item.id] = Signal(kind, weight, f"Вывод сбора: {fact}, {outcome.story}")
         if item.receiver not in senders:
             account_roles[item.receiver] = roles.FINAL
             account_signals[item.receiver] = part(
-                roles.FINAL, f"Сюда ушли деньги, собранные с {len(senders)} счетов: {text.money(item.amount)}")
+                roles.FINAL, f"Сюда ушли деньги, собранные с {from_people}: {text.money(item.amount)}")
     for sender in senders:
         account_roles[sender] = roles.PAYER
         if outcome.withdrawals or not _is_equal(group):

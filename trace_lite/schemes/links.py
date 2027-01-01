@@ -85,11 +85,11 @@ class _Search:
 
         end: счёт, на котором сошлись остальные части. Перевод туда важнее случайно близкой суммы.
         """
-        if self._profiles[income.sender].is_payroll:
+        if income.id in self._profiles[income.sender].payroll:
             return Parts()
         low, high = income.amount * self._limits.transit_keep, income.amount
         sent = [
-            item for item in self._ledger.sent_after(income.receiver, income.time, self._window)
+            item for item in self._ledger.sent_after(income, self._window)
             if high * self._limits.transit_part <= item.amount <= high
             and item.id not in taken and item.receiver != income.sender
             and not self._profiles[item.receiver].is_merchant
@@ -109,10 +109,10 @@ class _Search:
             return Parts()
         low, high = outcome.amount, outcome.amount / self._limits.transit_keep
         received = [
-            item for item in self._ledger.received_before(outcome.sender, outcome.time, self._window)
+            item for item in self._ledger.received_before(outcome, self._window)
             if outcome.amount * self._limits.transit_part <= item.amount
             and item.id not in passed and item.sender != outcome.receiver
-            and not self._profiles[item.sender].is_payroll
+            and item.id not in self._profiles[item.sender].payroll
         ]
         followed = [item for item in received if item.id in moving]
         if parts := closest_parts(followed, low, high, goal=low):
@@ -123,7 +123,7 @@ class _Search:
         """Счета, на которых переводы потом сошлись. Такой след надёжнее совпадения сумм."""
         by_end: dict[str, list[Transfer]] = defaultdict(list)
         for part in sent:
-            next_steps = self._ledger.sent_after(part.receiver, part.time, self._window)
+            next_steps = self._ledger.sent_after(part, self._window)
             ends = [item.receiver for item in next_steps
                     if part.amount * self._limits.transit_keep <= item.amount <= part.amount]
             for end in dict.fromkeys(ends):

@@ -18,12 +18,12 @@ import pandas as pd
 
 from trace_lite import roles, text
 from trace_lite.analysis import Analysis, analyze
+from trace_lite.cities import CITIES, distance_km
 from trace_lite.codes import AMOUNT, CHAIN, FAN_IN, RING, SPLIT_MERGE, TWO_CITIES
 from trace_lite.config import DEFAULT, HIGH
 from trace_lite.ledger import Transfer
 from trace_lite.loading import COLUMNS
 from trace_lite.schemes.base import Scheme
-from trace_lite.schemes.two_cities import CITIES, distance_km
 from trace_lite.scoring import Assessment
 
 LIMITS = DEFAULT.thresholds
@@ -114,9 +114,9 @@ class Outcome:
         return self.caught == len(self.hidden)
 
     @property
-    def mixed_in(self) -> int:
-        """Сколько посторонних переводов попало в дело по ошибке."""
-        return len(self.strangers & self.case.transfer_ids) if self.case else 0
+    def false_alarms(self) -> int:
+        """Сколько посторонних переводов получили высокий риск по ошибке, в этом деле или в соседнем."""
+        return sum(self.analysis.transfers[item].level == HIGH for item in self.strangers)
 
     @property
     def flagged(self) -> int:
@@ -131,7 +131,7 @@ class Series:
     tries: int = 0
     whole: int = 0  # сколько раз схему нашли целиком
     strangers: int = 0
-    mixed_in: int = 0
+    false_alarms: int = 0
 
 
 def run(analysis: Analysis, plot: Plot, values: Values, seed: int = 1) -> Outcome:
@@ -159,7 +159,8 @@ def repeat(analysis: Analysis, plot: Plot, values: Values, tries: int) -> Series
     for seed in range(1, tries + 1):
         outcome = run(analysis, plot, values, seed)
         total = replace(total, tries=seed, whole=total.whole + outcome.is_whole,
-                        strangers=total.strangers + len(outcome.strangers), mixed_in=total.mixed_in + outcome.mixed_in)
+                        strangers=total.strangers + len(outcome.strangers),
+                        false_alarms=total.false_alarms + outcome.false_alarms)
     return total
 
 
@@ -295,7 +296,7 @@ def _two_cities(stage: Stage, speed: int, ratio: int) -> None:
 
 def plots(analysis: Analysis) -> dict[str, Plot]:
     """Схемы, которые можно спрятать. Границы те же, по которым работает анализ."""
-    large = analysis.ledger.median_amount * LIMITS.large_vs_median
+    large = analysis.ledger.large_from(LIMITS)
     amount = Knob("Сумма", "₸", AMOUNTS, 400_000, low=large)
     pause = Knob("Пауза у посредника", "мин", MINUTES, 20, high=LIMITS.transit_minutes)
     fee = Knob("Посредник оставляет себе", "%", PERCENTS, 3, high=round(100 * (1 - LIMITS.transit_keep)))

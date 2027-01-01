@@ -10,7 +10,7 @@ from statistics import median
 
 import pandas as pd
 
-from trace_lite.config import Config
+from trace_lite.config import Config, Thresholds
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +25,11 @@ class Transfer:
     channel: str
     city: str
     sender_age: float | None
+
+
+def in_order(item: Transfer) -> tuple[datetime, str]:
+    """Порядок операций. Если время совпало до секунды, его задаёт номер."""
+    return item.time, item.id
 
 
 class Ledger:
@@ -42,7 +47,7 @@ class Ledger:
             transactions["sender_account_age_days"],
         )
         transfers = (Transfer(*row[:7], None if pd.isna(row[7]) else float(row[7])) for row in rows)
-        self.transfers: list[Transfer] = sorted(transfers, key=lambda item: (item.time, item.id))
+        self.transfers: list[Transfer] = sorted(transfers, key=in_order)
         self.by_id = {item.id: item for item in self.transfers}
         self.outgoing: dict[str, list[Transfer]] = defaultdict(list)
         self.incoming: dict[str, list[Transfer]] = defaultdict(list)
@@ -52,20 +57,24 @@ class Ledger:
         self.accounts = sorted(self.outgoing.keys() | self.incoming.keys())
         self.median_amount = median(item.amount for item in self.transfers)
 
+    def large_from(self, limits: Thresholds) -> float:
+        """С какой суммы перевод в этом файле крупный."""
+        return min(self.median_amount * limits.large_vs_median, limits.large_always)
+
     def is_large(self, item: Transfer, config: Config) -> bool:
         """Крупная ли сумма для этого файла."""
-        return item.amount >= self.median_amount * config.thresholds.large_vs_median
+        return item.amount >= self.large_from(config.thresholds)
 
-    def sent_after(self, account: str, start: datetime, window: timedelta) -> list[Transfer]:
-        """Что счёт отправил после момента start в пределах окна."""
-        items = self.outgoing.get(account, [])
-        first = bisect_right(items, start, key=lambda item: item.time)
-        last = bisect_right(items, start + window, key=lambda item: item.time)
+    def sent_after(self, income: Transfer, window: timedelta) -> list[Transfer]:
+        """Что получатель этой операции отправил после неё в пределах окна."""
+        items = self.outgoing.get(income.receiver, [])
+        first = bisect_right(items, in_order(income), key=in_order)
+        last = bisect_right(items, income.time + window, key=lambda item: item.time)
         return items[first:last]
 
-    def received_before(self, account: str, end: datetime, window: timedelta) -> list[Transfer]:
-        """Что счёт получил до момента end в пределах окна."""
-        items = self.incoming.get(account, [])
-        first = bisect_left(items, end - window, key=lambda item: item.time)
-        last = bisect_left(items, end, key=lambda item: item.time)
+    def received_before(self, outcome: Transfer, window: timedelta) -> list[Transfer]:
+        """Что отправитель этой операции получил до неё в пределах окна."""
+        items = self.incoming.get(outcome.sender, [])
+        first = bisect_left(items, outcome.time - window, key=lambda item: item.time)
+        last = bisect_left(items, in_order(outcome), key=in_order)
         return items[first:last]

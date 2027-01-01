@@ -34,6 +34,7 @@ DEMO = Path(__file__).resolve().parent.parent / "data" / "transactions.csv"
 
 SHIFTS: dict[str, tuple[float, ...]] = {
     "large_vs_median": (3, 4, 7, 10),
+    "large_always": (60_000, 200_000),
     "own_history_min": (2, 4, 5),
     "transit_minutes": (40, 90, 180),
     "transit_keep": (0.6, 0.7, 0.9),
@@ -54,6 +55,7 @@ SHIFTS: dict[str, tuple[float, ...]] = {
     "burst_gap_minutes": (5, 30, 60),
     "night_burst_min": (2, 4),
     "day_burst_min": (3, 5),
+    "night_purchases_min": (3, 5),
     "max_speed_kmh": (500, 700, 1200),
     "min_distance_km": (50, 200, 300),
     "new_account_days": (15, 60),
@@ -71,7 +73,7 @@ def background(analysis: Analysis) -> list[tuple[str, str]]:
     in_schemes = {item for scheme in analysis.schemes if scheme.kind != AMOUNT for item in scheme.transfer_ids}
     ratios = [item.amount / analysis.features.usual(item).amount for item in analysis.ledger.transfers
               if item.id not in in_schemes and not analysis.profiles[item.receiver].is_merchant
-              and not analysis.profiles[item.sender].is_payroll]
+              and item.id not in analysis.profiles[item.sender].payroll]
     border = DEFAULT.thresholds.amount_steps[3]
     pauses = {kind: [later.time - earlier.time for scheme in schemes for earlier, later in pairwise(scheme.transfers)]
               for kind, schemes in by_kind.items()}

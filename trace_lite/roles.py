@@ -22,7 +22,9 @@ MERCHANT = "Магазин или сервис"
 EMPLOYER = "Похоже на работодателя"
 ORDINARY = "Обычный счёт"
 
-# Владелец мог пострадать сам или просто получил деньги. Одних таких ролей мало
+# Владелец отдал свои деньги или просто получил чужие. Одних таких ролей мало
 # для высокого риска: сначала надо проверять тех, кто двигал деньги дальше.
 PASSIVE = frozenset({SOURCE, PAYER, HOLDER, NIGHT_RECEIVER, UNUSUAL_RECEIVER})
-POSSIBLE_VICTIMS = frozenset({SOURCE, PAYER})
+# Владелец мог пострадать сам. Если со счёта ушла подозрительная операция, оценка бывает высокой,
+# но звонят ему, чтобы предупредить.
+POSSIBLE_VICTIMS = frozenset({SOURCE, PAYER, SERIES_SENDER, TRAVELER, UNUSUAL_SENDER})

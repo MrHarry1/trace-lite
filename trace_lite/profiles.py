@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
+from statistics import median
 
 from trace_lite.config import Thresholds
 from trace_lite.ledger import Ledger, Transfer
@@ -20,7 +21,12 @@ class Profile:
     home_city: str | None  # город, где счёт платит чаще всего
     opened: date | None  # дата открытия известна, если счёт хоть раз платил
     is_merchant: bool  # только получает, и от многих: магазин или сервис
-    is_payroll: bool  # днём рассылает деньги многим сразу: похоже на зарплату
+    payroll: frozenset[str]  # операции дневных рассылок многим сразу: похоже на зарплату
+
+    @property
+    def is_payroll(self) -> bool:
+        """Есть ли у счёта хоть одна такая рассылка."""
+        return bool(self.payroll)
 
     def age_on(self, moment: date) -> int | None:
         """Возраст счёта в днях на дату операции."""
@@ -50,13 +56,14 @@ def _profile(account: str, ledger: Ledger, limits: Thresholds) -> Profile:
         home_city=cities.most_common(1)[0][0] if cities else None,
         opened=opened,
         is_merchant=not sent and payers >= limits.merchant_payers
-        and active_days >= limits.merchant_days,
-        is_payroll=_has_payroll(account, ledger, limits),
+        and active_days >= limits.merchant_days
+        and median(item.amount for item in received) < ledger.large_from(limits),
+        payroll=_payroll(account, ledger, limits),
     )
 
 
-def _has_payroll(account: str, ledger: Ledger, limits: Thresholds) -> bool:
-    """Есть ли дневная рассылка многим получателям за короткое время.
+def _payroll(account: str, ledger: Ledger, limits: Thresholds) -> frozenset[str]:
+    """Операции дневных рассылок многим получателям за короткое время. Остальные переводы счёта проверяем как обычно.
 
     Работодатель платит из своих денег. Если больше половины суммы пришло на счёт только что,
     это не зарплата: так посредник раздаёт чужие деньги.
@@ -64,11 +71,12 @@ def _has_payroll(account: str, ledger: Ledger, limits: Thresholds) -> bool:
     window, just_now = timedelta(hours=limits.payroll_hours), timedelta(minutes=limits.transit_minutes)
     day_start, day_end = limits.payroll_day
     daytime = [item for item in ledger.outgoing.get(account, []) if day_start <= item.time.hour < day_end]
+    found: set[str] = set()
     for index, first in enumerate(daytime):
         batch: list[Transfer] = [item for item in daytime[index:] if item.time - first.time <= window]
         if len({item.receiver for item in batch}) < limits.payroll_receivers:
             continue
-        arrived = ledger.received_before(account, batch[-1].time, batch[-1].time - first.time + just_now)
+        arrived = ledger.received_before(batch[-1], batch[-1].time - first.time + just_now)
         if sum(item.amount for item in arrived) <= sum(item.amount for item in batch) / 2:
-            return True
-    return False
+            found.update(item.id for item in batch)
+    return frozenset(found)

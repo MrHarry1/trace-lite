@@ -47,7 +47,7 @@ def _close_ring(start: Transfer, ledger: Ledger, config: Config) -> list[Transfe
         for path in paths:
             last = path[-1]
             visited = {item.sender for item in path}
-            for item in ledger.sent_after(last.receiver, last.time, window):
+            for item in ledger.sent_after(last, window):
                 keeps_sum = last.amount * limits.ring_keep <= item.amount <= last.amount
                 if not keeps_sum or item.id in seen:
                     continue

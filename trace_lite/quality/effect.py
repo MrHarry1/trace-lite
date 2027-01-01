@@ -84,7 +84,7 @@ def simple_rules(transactions: pd.DataFrame) -> set[str]:
     alarms = set()
     for item in ledger.transfers:
         is_large = ledger.is_large(item, DEFAULT)
-        arrived = ledger.received_before(item.sender, item.time, timedelta(hours=1))
+        arrived = ledger.received_before(item, timedelta(hours=1))
         senders = {
             other.sender for other in ledger.incoming[item.receiver]
             if abs(other.time - item.time) <= timedelta(hours=limits.fan_in_hours)

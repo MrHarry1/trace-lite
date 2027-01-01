@@ -107,6 +107,23 @@ def test_many_strangers_leave_only_a_guess(book):
     assert 40 <= analysis.accounts["R20"].score < 70
 
 
+def test_same_second_is_ordered_by_operation_number(book):
+    """Деньги пришли и ушли в одну секунду, или в файле вовсе нет секунд: порядок задают номера."""
+    items = {pay(book, 0, "P01", "M1", 90_000), pay(book, 0, "M1", "M2", 88_000), pay(book, 0, "M2", "END", 86_000)}
+    assert flows(book.analyze()) == [items]
+
+
+def test_chain_is_found_in_a_short_file_of_large_sums():
+    """В файле только цепочка. Медиана сама велика, и крупной считается сумма от 100 000 ₸."""
+    rows = Book()
+    rows.rows.clear()
+    items = {pay(rows, 25 * step, sender, receiver, amount) for step, (sender, receiver, amount) in enumerate((
+        ("A", "B", 500_000), ("B", "C", 480_000), ("C", "D", 465_000), ("D", "E", 450_000)))}
+    analysis = rows.analyze()
+    assert flows(analysis) == [items]
+    assert min(found.score for found in analysis.transfers.values()) >= 70
+
+
 def test_choice_does_not_depend_on_names(book):
     """Одинаковые части и одинаковые сборщики: выбор решает время, а не номер счёта."""
     def build(ends: tuple[str, str]) -> list[set[str]]:

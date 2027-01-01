@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from math import prod
 
 from trace_lite.codes import NAMES
 from trace_lite.config import LEVEL_HIGH, level_of
 
 MAX_REASONS = 3
+BEHAVIOUR_MIN = 0.20  # столько должно дать само поведение, чтобы город и возраст счёта подняли оценку до высокой
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +41,8 @@ class Assessment:
 
     @property
     def is_limited(self) -> bool:
-        """Сработали только усиливающие признаки, поэтому оценка не может подняться до высокой."""
-        return bool(self.signals) and all(signal.is_supporting for signal in self.signals)
+        """Поведение почти обычное, поэтому город и возраст счёта не поднимают оценку до высокой."""
+        return any(signal.is_supporting for signal in self.signals) and not _is_behaviour_enough(self.signals)
 
     def contributions(self) -> list[tuple[Signal, int]]:
         """Вклад каждого признака в баллах. Сумма вкладов равна скору."""
@@ -56,15 +58,23 @@ class Assessment:
 def combine(signals: Iterable[Signal]) -> int:
     """Скор из весов: каждый признак проходит свою долю от оставшегося пути до 100.
 
-    Город, канал и возраст счёта отмечены как усиливающие. Если других признаков нет,
-    оценка не поднимается выше средней: это правило против дискриминации.
+    Город, канал и возраст счёта отмечены как усиливающие. Если других признаков нет или это
+    одна мелочь вроде ночного времени, оценка не поднимается выше средней: это правило против
+    дискриминации.
     """
-    left, only_supporting = 1.0, True
-    for signal in signals:
-        left *= 1 - signal.weight
-        only_supporting &= signal.is_supporting
-    score = round(100 * (1 - left))
-    return min(score, LEVEL_HIGH - 1) if only_supporting else score
+    found = list(signals)
+    score = round(100 * _share(found))
+    return score if _is_behaviour_enough(found) else min(score, LEVEL_HIGH - 1)
+
+
+def _share(signals: Iterable[Signal]) -> float:
+    """Какую часть пути до 100 проходят признаки вместе."""
+    return 1 - prod(1 - signal.weight for signal in signals)
+
+
+def _is_behaviour_enough(signals: Iterable[Signal]) -> bool:
+    """Хватает ли признаков поведения, чтобы город и возраст счёта усилили их до высокого риска."""
+    return round(_share(signal for signal in signals if not signal.is_supporting), 6) >= BEHAVIOUR_MIN
 
 
 def assess(signals: Sequence[Signal], calm_reason: str) -> Assessment:

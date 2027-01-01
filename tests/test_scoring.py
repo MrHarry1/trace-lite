@@ -42,7 +42,8 @@ def test_small_signals_alone_do_not_raise_an_alarm():
 def test_context_alone_stays_below_high_risk():
     context = [signal(0.65, is_supporting=True), signal(0.4, is_supporting=True), signal(0.15, is_supporting=True)]
     assert combine(context) == 69
-    assert combine([*context, signal(0.10)]) >= 70
+    assert combine([*context, signal(0.10), signal(0.10)]) == 69  # мелочи решать тоже не могут
+    assert combine([*context, signal(0.20)]) >= 70  # а сумма вдвое выше обычной уже поведение
 
 
 def test_contributions_add_up_to_the_score():

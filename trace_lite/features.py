@@ -71,7 +71,7 @@ class Features:
 
     def calm_reason(self, item: Transfer) -> str:
         """Причина низкой оценки: почему операция выглядит обычной."""
-        if self._profiles[item.sender].is_payroll:
+        if item.id in self._profiles[item.sender].payroll:
             return "Похоже на зарплатную рассылку: много получателей за короткое время днём"
         usual = self.usual(item)
         whose = "счёта" if usual.is_own else "файла"
@@ -79,7 +79,7 @@ class Features:
 
     def _own_signals(self, item: Transfer, codes: set[str]) -> list[Signal | None]:
         night = self._night(item) if NIGHT_BURST not in codes else None
-        if self._profiles[item.sender].is_payroll:
+        if item.id in self._profiles[item.sender].payroll:
             return [night]
         return [
             night,

@@ -7,19 +7,21 @@ from conftest import NOON, Book
 
 from trace_lite import Analysis, roles
 from trace_lite.advice import doubt
+from trace_lite.cities import distance_km
 from trace_lite.codes import (
     AMOUNT,
     CHAIN,
     COLLECTION,
     DAY_BURST,
     FAN_IN,
+    NEAR_LIMIT,
+    NIGHT,
     NIGHT_BURST,
     RING,
     SPLIT_MERGE,
     STRUCTURING,
     TWO_CITIES,
 )
-from trace_lite.schemes.two_cities import distance_km
 
 
 def after(**pause: float):
@@ -191,9 +193,30 @@ def test_ordinary_trip_is_not_two_cities(book):
     assert TWO_CITIES not in kinds(book.analyze())
 
 
+def test_payment_without_a_city_does_not_hide_the_pair(book):
+    book.pay(NOON, "P01", "P05", 9_000, city="Актобе", channel="card")
+    book.pay(after(minutes=10), "P01", "P06", 9_000, city="не указан", channel="web")
+    far = book.pay(after(minutes=20), "P01", "P07", 9_500, city="Алматы", channel="card")
+    analysis = book.analyze()
+    assert kinds(analysis) == {TWO_CITIES}
+    assert 40 <= analysis.transfers[far].score < 70
+
+
+def test_small_signs_do_not_turn_two_cities_into_high_risk(book):
+    """Ночь и сумма у порога добавили бы недостающие баллы. Но решать им нельзя: город не повод для высокого риска."""
+    for day in range(4):
+        book.pay(after(days=day - 9), "P01", "P05", 48_000)  # такие суммы для счёта обычные
+    night = after(hours=14)
+    book.pay(night, "P01", "P05", 48_000, city="Актобе", channel="card")
+    far = book.pay(night + timedelta(minutes=20), "P01", "P06", 49_900, city="Алматы", channel="card")
+    found = book.analyze().transfers[far]
+    assert {signal.code for signal in found.signals} == {TWO_CITIES, NIGHT, NEAR_LIMIT}
+    assert found.score == 69
+    assert found.is_limited
+
+
 def test_distance():
     assert distance_km("Актобе", "Алматы") == pytest.approx(1690, abs=30)
-    assert distance_km("Актобе", "Неизвестный") is None
 
 
 # --- Сборы и серии -----------------------------------------------------------------------------
@@ -254,6 +277,33 @@ def test_series_below_the_limit(book):
     assert "чуть ниже 50 000" in analysis.transfers[items[0]].reasons[0].replace("\u00a0", " ")
 
 
+def test_series_to_one_account_from_two_people_is_one_case(book):
+    """Один прислал три суммы, второй ещё одну: это серия на счёт получателя, а не два дела."""
+    items = [book.pay(after(minutes=40 * k), "P01", "P05", 49_900) for k in range(3)]
+    items.append(book.pay(after(hours=3), "P02", "P05", 49_900))
+    analysis = book.analyze()
+    assert [scheme.transfer_ids for scheme in analysis.schemes if scheme.kind == STRUCTURING] == [set(items)]
+
+
+def test_two_series_from_one_operation_have_different_numbers(book):
+    """Номер дела служит ключом на странице, поэтому повторяться не может."""
+    first = book.pay(NOON, "P01", "P05", 49_900)
+    for k, (sender, receiver) in enumerate((("P01", "P06"), ("P01", "P07"), ("P02", "P05"), ("P03", "P05"))):
+        book.pay(after(minutes=40 * (k + 1)), sender, receiver, 49_900)
+    series = [scheme for scheme in book.analyze().schemes if scheme.kind == STRUCTURING]
+    assert len(series) == 2
+    assert all(first in scheme.transfer_ids for scheme in series)
+    assert len({scheme.id for scheme in series}) == 2
+
+
+def test_early_sum_does_not_hide_the_series(book):
+    """Сутки отсчитываем не от первой суммы, а ищем самые плотные."""
+    early, *series = [book.pay(after(hours=hours), "P01", "P05", 49_900) for hours in (0, 23, 25, 26)]
+    analysis = book.analyze()
+    assert [scheme.transfer_ids for scheme in analysis.schemes if scheme.kind == STRUCTURING] == [set(series)]
+    assert analysis.transfers[early].score < 70
+
+
 def test_two_sums_or_lower_sums_are_not_a_series(book):
     items = [book.pay(after(minutes=40 * k), "P01", "P05", 49_800) for k in range(2)]
     items += [book.pay(after(minutes=40 * k), "P02", "P06", 45_000) for k in range(4)]
@@ -299,6 +349,61 @@ def test_salary_day_is_calm(book):
     assert "зарплатную рассылку" in analysis.transfers[items[0]].reasons[0]
 
 
+def test_payouts_do_not_hide_other_transfers(book):
+    """Разослать мелочь восьми людям мало, чтобы потом незаметно отправить крупную сумму."""
+    for k in range(8):
+        book.pay(after(minutes=2 * k), "FIRM", f"P{k:02}", 500)
+    big = book.pay(after(days=7), "FIRM", "STRANGER", 900_000)
+    assert book.analyze().transfers[big].score >= 70
+
+
+def test_account_that_gathers_large_sums_is_not_a_shop(book):
+    """Десять человек за шесть дней прислали по 100–300 тысяч. На магазин это не похоже."""
+    items = [book.pay(after(hours=14 * k), f"P{k:02}", "BOX", 100_000 + 20_000 * k, age=900) for k in range(10)]
+    analysis = book.analyze()
+    assert analysis.roles["BOX"] != roles.MERCHANT
+    assert min(scores(analysis, items)) >= 70
+
+
+def test_shop_with_ordinary_payments_is_a_shop(book):
+    for k in range(10):
+        book.pay(after(hours=14 * k), f"P{k:02}", "SHOP", 9_000 + 500 * k)
+    book.pay(after(days=7), "P11", "SHOP", 300_000)  # одна дорогая покупка ничего не меняет
+    assert book.analyze().roles["SHOP"] == roles.MERCHANT
+
+
+def shop(book: Book) -> None:
+    """Магазин, в который ходят многие."""
+    for k in range(10):
+        book.pay(after(days=-8, hours=14 * k), f"P{k:02}", "SHOP", 9_000 + 500 * k)
+
+
+@pytest.mark.parametrize(("amount", "hour", "is_found"), [(32_000, 1, True), (5_000, 1, False), (32_000, 15, False)])
+def test_night_purchases_with_a_stolen_card(book, amount, hour, is_found):
+    """Ночью шесть покупок подряд на крупную сумму. Мелкие покупки и дневные серию не дают."""
+    shop(book)
+    start = NOON.replace(hour=hour) + timedelta(days=1)
+    items = [book.pay(start + timedelta(minutes=7 * k), "P15", "SHOP", amount, channel="card") for k in range(6)]
+    analysis = book.analyze()
+    assert (NIGHT_BURST in kinds(analysis)) == is_found
+    if is_found:
+        case = next(scheme for scheme in analysis.schemes if scheme.kind == NIGHT_BURST)
+        assert case.transfer_ids == set(items)
+        assert "6 покупок за 35 мин ночью" in case.story.replace("\u00a0", " ")
+        assert min(scores(analysis, items)) >= 70
+        assert analysis.accounts["SHOP"].score < 40
+
+
+def test_two_daytime_series_do_not_accuse_the_owner(book):
+    """Дважды за месяц раздал долги: каждая серия в среднем риске, и счёт тоже."""
+    for day in (0, 9):
+        for k in range(4):
+            book.pay(after(days=day, minutes=5 * k), "P01", f"P{k + 5:02}", 9_000)
+    analysis = book.analyze()
+    assert [scheme.kind for scheme in analysis.schemes] == [DAY_BURST, DAY_BURST]
+    assert 40 <= analysis.accounts["P01"].score < 70
+
+
 # --- Вывод денег до конца сбора ----------------------------------------------------------------
 
 
@@ -340,6 +445,16 @@ def test_own_money_sent_during_a_collection_is_not_a_cash_out(book):
     analysis = book.analyze()
     assert found_collection(analysis).kind == COLLECTION
     assert max(scores(analysis, items)) < 70
+
+
+def test_one_big_payment_among_small_ones_is_not_a_collection(book):
+    """Посредник получил 400 000 и отправил дальше. Четыре чужих перевода рядом не делают из этого сбор."""
+    chain_items = [book.pay(NOON, "P01", "BOX", 400_000), book.pay(after(minutes=20), "BOX", "OUT", 390_000)]
+    for k in range(4):
+        book.pay(after(hours=k + 1), f"P{k + 2:02}", "BOX", 12_000 + 1_000 * k)
+    analysis = book.analyze()
+    assert kinds(analysis) == {CHAIN}
+    assert analysis.schemes[0].transfer_ids == set(chain_items)
 
 
 def test_salary_is_not_a_contribution(book):

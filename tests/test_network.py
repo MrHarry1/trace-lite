@@ -47,6 +47,15 @@ def test_neighbours_of_an_account(demo):
     assert one.positions["ACC0127"][0] < one.positions["ACC0108"][0] < one.positions["ACC0216"][0]
 
 
+def test_neighbour_who_paid_and_received_is_followed_both_ways(demo):
+    """ACC0125 и получал от ACC0119, и платил ему. Его собственные получатели тоже соседи на два шага."""
+    view = account_view(demo, "ACC0119", 2)
+    paid = {item.receiver for item in demo.ledger.outgoing["ACC0125"] if demo.roles[item.receiver] != MERCHANT}
+    assert {"ACC0005", "ACC0089"} <= paid <= set(view.positions)
+    alone = [name for name in view.graph if not view.graph.degree(name)]
+    assert not alone
+
+
 def test_shops_are_shown_on_request(demo):
     account = "ACC0214"
     shops = {name for name, role in demo.roles.items() if role == MERCHANT}

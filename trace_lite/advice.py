@@ -60,7 +60,7 @@ ADVICE = {
         "Спросить, почему сумму отправили частями и каждая чуть ниже круглого порога.",
         "У отправителя действует лимит на один перевод, и он оплатил крупную покупку частями."),
     NIGHT_BURST: Advice(
-        "Связаться с владельцем счёта по известному банку номеру и уточнить, он ли отправлял деньги ночью.",
+        "Связаться с владельцем счёта по известному банку номеру и уточнить, он ли платил ночью.",
         "Владелец работает в ночную смену или живёт в другом часовом поясе."),
     DAY_BURST: Advice(
         "Посмотреть, знакомы ли получатели отправителю и повторяются ли такие серии.",
@@ -76,14 +76,24 @@ ADVICE = {
         "Кроме суммы, ничего подозрительного не видно. Чаще всего это крупная покупка."),
 }
 
+GENERAL = Advice(  # для нового признака, пока к нему не написали свой совет
+    "Посмотреть операции по порядку и спросить владельца счёта, за что он платил.",
+    "У этих переводов может быть обычная причина, по самим операциям её не видно.",
+    "Признаков мало, поэтому дело стоит только уточнить.")
+
+
+def advice_for(scheme: Scheme) -> Advice:
+    """Что проверить по делу и чем его можно объяснить честно."""
+    return ADVICE.get(scheme.kind, GENERAL)
+
 
 def doubt(analysis: Analysis, scheme: Scheme) -> str:
     """Почему оценка дела не дошла до высокой. У дел с высоким риском пусто."""
-    return "" if analysis.riskiest(scheme).level == HIGH else ADVICE[scheme.kind].doubt
+    return "" if analysis.riskiest(scheme).level == HIGH else advice_for(scheme).doubt
 
 
 def account_advice(analysis: Analysis, account: str) -> Advice | None:
     """Совет по той схеме, которая дала счёту его главную роль."""
     role = analysis.roles[account]
     main = next((scheme for scheme in analysis.schemes_of(account) if scheme.roles[account] == role), None)
-    return ADVICE[main.kind] if main else None
+    return advice_for(main) if main else None

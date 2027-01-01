@@ -1,9 +1,10 @@
-"""Помощник: без ключа работает шаблон, а в модель не уходят номера счетов."""
+"""Помощник: без ключа работает шаблон, а в модель не уходят номера счетов и операций."""
 
 from types import SimpleNamespace
 
 import anthropic
 import pytest
+from conftest import NOON
 
 from trace_lite import assistant
 
@@ -60,14 +61,24 @@ def test_template_works_for_every_account(demo):
         assert not any(word in draft for word in ("виновен", "виновный", "мошенник", "заблокир"))
 
 
-def test_model_gets_only_features_without_account_numbers(demo, connect):
-    fake = connect(FakeClaude("СЧЁТ-1 получил деньги, посмотрите операцию T000433."))
+def test_model_gets_no_account_or_operation_numbers(demo, connect):
+    fake = connect(FakeClaude("СЧЁТ-1 получил деньги, посмотрите ОПЕРАЦИЯ-1."))
     draft = assistant.ask_claude(demo, MULE, "ключ")
     sent = fake.request["messages"][0]["content"]
     assert "ACC" not in sent
+    assert "T000" not in sent
     assert "СЧЁТ-1" in sent
-    assert "T000433" in sent
-    assert draft == f"{MULE} получил деньги, посмотрите операцию T000433."
+    assert "ОПЕРАЦИЯ-1" in sent
+    assert draft == f"{MULE} получил деньги, посмотрите T000433."
+
+
+def test_quote_in_a_name_does_not_give_it_away(book, connect):
+    name = 'Счёт "Весна"'
+    for k in range(4):
+        book.pay(NOON.replace(hour=1, minute=5 * k), name, f"P{k:02}", 30_000)
+    fake = connect(FakeClaude("СЧЁТ-1 отправил серию."))
+    assert assistant.ask_claude(book.analyze(), name, "ключ") == f"{name} отправил серию."
+    assert "Весна" not in fake.request["messages"][0]["content"]
 
 
 def test_similar_account_names_are_not_mixed_up():

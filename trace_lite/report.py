@@ -14,6 +14,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
+    CondPageBreak,
     Flowable,
     KeepInFrame,
     Paragraph,
@@ -24,7 +25,7 @@ from reportlab.platypus import (
 )
 
 from trace_lite import fonts, text
-from trace_lite.advice import ADVICE, Advice, account_advice, doubt
+from trace_lite.advice import Advice, account_advice, advice_for, doubt
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.fonts import BOLD, REGULAR
@@ -53,13 +54,12 @@ def scheme_report(analysis: Analysis, scheme: Scheme) -> bytes:
         [account, role, str(analysis.accounts[account].score)] for account, role in scheme.roles.items()
     ]
     return _build(scheme.name, [
-        _paragraph(scheme.story),
+        _paragraph(escape(scheme.story)),
         _picture(scheme_view(analysis, scheme), analysis),
-        *_advice(ADVICE[scheme.kind], doubt(analysis, scheme)),
-        _heading("Операции по порядку"),
-        _transfers(analysis, scheme.transfers),
-        _heading("Счета и их роли"),
-        _table(["Счёт", "Роль", "Оценка"], accounts[:MAX_ROWS], [90, 220, 60]),
+        *_advice(advice_for(scheme), doubt(analysis, scheme)),
+        *_transfers("Операции по порядку", analysis, scheme.transfers),
+        *_section("Счета и их роли", _table(["Счёт", "Роль", "Оценка"], accounts[:MAX_ROWS], [120, 220, 60]),
+                  _only_part(len(accounts), "счетов")),
     ])
 
 
@@ -77,8 +77,7 @@ def account_report(analysis: Analysis, account: str) -> bytes:
         _picture(account_view(analysis, account), analysis),
         *(_paragraph(f"<b>{escape(scheme.name)}.</b> {escape(scheme.story)}") for scheme in schemes[:3]),
         *_advice(account_advice(analysis, account)),
-        _heading("Операции счёта"),
-        _transfers(analysis, items),
+        *_transfers("Операции счёта", analysis, items),
     ])
 
 
@@ -139,7 +138,17 @@ def _advice(advice: Advice | None, why_not_high: str = "") -> list[Flowable]:
     ]
 
 
-def _transfers(analysis: Analysis, transfers: Sequence[Transfer]) -> Flowable:
+def _section(title: str, table: Table, note: str = "") -> list[Flowable]:
+    """Таблица с заголовком. Заголовок не остаётся внизу страницы один."""
+    return [CondPageBreak(110), _heading(title), *([_paragraph(note)] if note else []), table]
+
+
+def _only_part(count: int, what: str) -> str:
+    """Честное предупреждение, если в таблицу вошло не всё."""
+    return f"В таблице {MAX_ROWS} {what} из {count}." if count > MAX_ROWS else ""
+
+
+def _transfers(title: str, analysis: Analysis, transfers: Sequence[Transfer]) -> list[Flowable]:
     """Операции по времени. Если их много, остаются самые рискованные."""
     kept = sorted(transfers, key=lambda item: -analysis.transfers[item.id].score)[:MAX_ROWS]
     rows = [
@@ -147,17 +156,22 @@ def _transfers(analysis: Analysis, transfers: Sequence[Transfer]) -> Flowable:
          str(analysis.transfers[item.id].score)]
         for item in sorted(kept, key=lambda item: (item.time, item.id))
     ]
-    return _table(["Операция", "Время", "Отправитель", "Получатель", "Сумма", "Оценка"], rows,
-                  [66, 100, 88, 88, 90, 50])
+    table = _table(["Операция", "Время", "Отправитель", "Получатель", "Сумма", "Оценка"], rows,
+                   [66, 100, 88, 88, 90, 50])
+    return _section(title, table, _only_part(len(transfers), "самые рискованные операции"))
 
 
 def _table(header: list[str], rows: list[list[str]], widths: list[float]) -> Table:
-    table = Table([header, *rows], colWidths=widths, repeatRows=1, hAlign="LEFT")
+    """Последний столбец с оценкой стоит справа, длинный номер переносится на новую строку."""
+    style = ParagraphStyle("cell", fontName=REGULAR, fontSize=8.5, leading=10.5, textColor=INK)
+    cells = [[*(Paragraph(escape(cell), style) for cell in row[:-1]), row[-1]] for row in rows]
+    table = Table([header, *cells], colWidths=widths, repeatRows=1, hAlign="LEFT")
     table.setStyle(TableStyle([
         ("FONT", (0, 0), (-1, 0), BOLD, 8.5), ("FONT", (0, 1), (-1, -1), REGULAR, 8.5),
         ("TEXTCOLOR", (0, 0), (-1, -1), INK), ("BACKGROUND", (0, 0), (-1, 0), PANEL),
         ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE), ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
         ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+        ("VALIGN", (0, 1), (-1, -1), "TOP"),
     ]))
     return table
 

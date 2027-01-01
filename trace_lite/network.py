@@ -75,22 +75,29 @@ def scheme_view(analysis: Analysis, scheme: Scheme) -> View:
 
 
 def account_view(analysis: Analysis, account: str, steps: int = 1, with_shops: bool = False) -> View:
-    """Счёт в центре: слева те, кто платил ему, справа те, кому платил он, на 1–2 шага."""
-    column = {account: 0}
+    """Счёт в центре: слева те, кто платил ему, справа те, кому платил он, на 1–2 шага.
+
+    Если сосед и платил, и получал, идём от него в обе стороны: иначе половина его связей потеряется.
+    """
+    column, ways = {account: 0}, {account: {-1, 1}}
     hidden: set[str] = set()
     for step in range(1, steps + 1):
-        for side in (-1, 1):
-            edge_accounts = [name for name, place in column.items() if place == side * (step - 1)]
-            found: dict[str, float] = defaultdict(float)
-            for name in edge_accounts:
-                if step > 1 and analysis.roles[name] == roles.MERCHANT:
-                    continue  # через магазин связаны все со всеми, такой шаг ничего не объясняет
-                for other, item in _neighbours(analysis, name, side):
-                    if other not in column and (with_shops or analysis.roles[other] != roles.MERCHANT):
-                        found[other] += item.amount
-            ranked = sorted(found, key=lambda name: (-analysis.accounts[name].score, -found[name], name))
+        found: dict[int, dict[str, float]] = {-1: defaultdict(float), 1: defaultdict(float)}
+        next_ways: dict[str, set[int]] = defaultdict(set)
+        for name, place in column.items():
+            if abs(place) != step - 1 or (step > 1 and analysis.roles[name] == roles.MERCHANT):
+                continue  # через магазин связаны все со всеми, такой шаг ничего не объясняет
+            for way in ways[name]:
+                for other, item in _neighbours(analysis, name, way):
+                    if with_shops or analysis.roles[other] != roles.MERCHANT:
+                        found[way if step == 1 else place][other] += item.amount
+                        next_ways[other].add(way)
+        for side, amounts in found.items():
+            ranked = sorted(amounts.keys() - column.keys(),
+                            key=lambda name: (-analysis.accounts[name].score, -amounts[name], name))
             column.update(dict.fromkeys(ranked[:COLUMN_LIMIT], side * step))
             hidden.update(ranked[COLUMN_LIMIT:])
+        ways = next_ways
     transfers = [  # между дальними столбцами показываем только риск, иначе рисунок не прочитать
         item for item in analysis.ledger.transfers
         if item.sender in column and item.receiver in column

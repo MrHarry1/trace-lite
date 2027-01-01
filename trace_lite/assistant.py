@@ -1,7 +1,8 @@
 """Помощник: объясняет счёт простыми словами. Его ответ всегда черновик для аналитика.
 
-В модель уходят только посчитанные признаки. Номера счетов заменяются на СЧЁТ-1, СЧЁТ-2
-и возвращаются обратно уже в готовом тексте. Без ключа работает объяснение по шаблону.
+В модель уходят посчитанные признаки и несколько операций счёта: сумма, время и оценка. Номера
+счетов и операций заменяются на СЧЁТ-1, ОПЕРАЦИЯ-1 и возвращаются обратно уже в готовом тексте.
+Без ключа работает объяснение по шаблону.
 """
 
 from __future__ import annotations
@@ -62,8 +63,9 @@ def explain(analysis: Analysis, account: str) -> str:
 
 def ask_claude(analysis: Analysis, account: str, api_key: str) -> str:
     """Просит модель написать черновик по обезличенным признакам."""
-    aliases = _aliases(analysis, account)
-    facts = _hide(json.dumps(_facts(analysis, account), ensure_ascii=False, indent=1), aliases)
+    content = json.dumps(_facts(analysis, account), ensure_ascii=False, indent=1)
+    aliases = _aliases(analysis, account, content)
+    facts = _hide(content, aliases)
     client = anthropic.Anthropic(api_key=api_key, timeout=90.0)
     try:
         answer = client.beta.messages.create(
@@ -131,21 +133,30 @@ def _riskiest(analysis: Analysis, account: str, count: int) -> list[Transfer]:
     return sorted(risky[:count], key=lambda item: item.time)
 
 
-def _aliases(analysis: Analysis, account: str) -> dict[str, str]:
-    """Условные имена для всех счетов файла. Нужный счёт всегда СЧЁТ-1."""
-    others = [name for name in analysis.ledger.accounts if name != account]
-    return {name: f"СЧЁТ-{number}" for number, name in enumerate([account, *others], start=1)}
+def _aliases(analysis: Analysis, account: str, content: str) -> dict[str, str]:
+    """Условные имена для счетов и операций, которые есть в тексте. Нужный счёт всегда СЧЁТ-1."""
+    accounts = [account, *(name for name in analysis.ledger.accounts if name != account and _quoted(name) in content)]
+    items = [item.id for item in analysis.ledger.transfers if _quoted(item.id) in content]
+    return {
+        name: f"{word}-{number}" for word, names in (("ОПЕРАЦИЯ", items), ("СЧЁТ", accounts))
+        for number, name in enumerate(names, start=1)
+    }
+
+
+def _quoted(name: str) -> str:
+    """Как номер записан внутри JSON: кавычка и черта в нём экранируются."""
+    return json.dumps(name, ensure_ascii=False)[1:-1]
 
 
 def _hide(content: str, aliases: dict[str, str]) -> str:
-    names = sorted(aliases, key=len, reverse=True)
-    pattern = "|".join(re.escape(name) for name in names)
-    return re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda match: aliases[match.group()], content)
+    written = {_quoted(name): alias for name, alias in aliases.items()}
+    pattern = "|".join(re.escape(name) for name in sorted(written, key=len, reverse=True))
+    return re.sub(rf"(?<!\w)(?:{pattern})(?!\w)", lambda match: written[match.group()], content)
 
 
 def _reveal(content: str, aliases: dict[str, str]) -> str:
-    accounts = {alias: name for name, alias in aliases.items()}
-    return re.sub(r"СЧЁТ-\d+", lambda match: accounts.get(match.group(), match.group()), content)
+    names = {alias: name for name, alias in aliases.items()}
+    return re.sub(r"(?:СЧЁТ|ОПЕРАЦИЯ)-\d+", lambda match: names.get(match.group(), match.group()), content)
 
 
 def _sentence(content: str) -> str:

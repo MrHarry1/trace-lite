@@ -33,6 +33,8 @@ BACKGROUND = 1500
 CITIES = {"Актобе": 30, "Астана": 24, "Алматы": 20, "Караганда": 10, "Атырау": 8, "Шымкент": 8}
 FAR = {"Актобе": "Алматы", "Астана": "Шымкент", "Алматы": "Актобе", "Караганда": "Атырау",
        "Атырау": "Астана", "Шымкент": "Актобе"}
+STRANGER = "Посторонний перевод рядом с посредником"
+BUSY = "Получил крупную сумму и за час расплатился с несколькими"
 
 
 @dataclass(frozen=True)
@@ -243,9 +245,65 @@ class _World:
                  self.typical[person] * self.random.uniform(0.6, 2.5), channel="web",
                  city=FAR[self.city[person]], tricky="Покупка через VPN")
 
+    # --- Посторонние переводы в тот же час ---
 
-def generate(seed: int = 1) -> Labelled:
-    """Месяц операций с разметкой. Одинаковый seed всегда даёт одинаковые данные."""
+    def fan_out(self) -> None:
+        """Посредник раздал сумму частями на разные счета, и вместе они больше не сходятся."""
+        source, splitter, *ends = self.take(self.random.randint(4, 6), new=0.7)
+        time, amount = self.moment(9, 20), self.random.uniform(150_000, 900_000)
+        self.pay(time, source, splitter, amount, scheme=CHAIN)
+        shares = [self.random.uniform(0.7, 1.3) for _ in ends]
+        for account, share in zip(ends, shares):
+            self.pay(time + timedelta(minutes=self.random.uniform(3, 50)), splitter, account,
+                     amount * self.random.uniform(0.9, 0.99) * share / sum(shares), scheme=CHAIN)
+
+    def gathered(self) -> None:
+        """Посредник собрал за полчаса несколько поступлений и отправил их дальше одной суммой."""
+        mule, end, *victims = self.take(self.random.randint(4, 6), new=0.7)
+        time, total = self.moment(9, 20), 0.0
+        for victim in victims:
+            amount = self.random.uniform(40_000, 250_000)
+            self.pay(time + timedelta(minutes=self.random.uniform(0, 30)), victim, mule, amount, scheme=CHAIN)
+            total += amount
+        self.pay(time + timedelta(minutes=self.random.uniform(32, 58)), mule, end,
+                 total * self.random.uniform(0.9, 0.99), scheme=CHAIN)
+
+    def strangers(self) -> None:
+        """У каждого посредника рядом один-три перевода, которые к схеме не относятся.
+
+        Чаще это обычные суммы, но каждая четвёртая сравнима с той, что идёт по цепочке.
+        """
+        moving = [row for row in self.rows if row["scheme"] in (CHAIN, SPLIT_MERGE)]
+        senders = {row["sender_account"] for row in moving}
+        outsiders = [a for a in self.people if a not in senders | {row["receiver_account"] for row in moving}]
+        for row in moving:
+            if row["receiver_account"] not in senders:
+                continue  # здесь цепочка закончилась, дальше деньги не уходят
+            for _ in range(self.random.randint(1, 3)):
+                pair = [row["receiver_account"], self.random.choice(outsiders)]
+                sender, receiver = self.random.sample(pair, 2)
+                is_big = self.random.random() < 0.25
+                amount = (row["amount"] * self.random.uniform(0.05, 0.6) if is_big
+                          else self.typical[sender] * self.random.lognormvariate(0, 0.55))
+                self.pay(row["timestamp"] + timedelta(minutes=self.random.uniform(0, 60)), sender, receiver, amount,
+                         tricky=STRANGER)
+
+    def busy_hour(self) -> None:
+        """Человек получил крупную сумму и за час расплатился с несколькими знакомыми."""
+        person, payer, *friends = self.take(2) + self.random.sample(self.people, self.random.randint(3, 7))
+        time, amount = self.moment(9, 20), self.random.uniform(150_000, 600_000)
+        self.pay(time, payer, person, amount, tricky=BUSY)
+        for friend in friends:
+            if friend not in (person, payer):
+                self.pay(time + timedelta(minutes=self.random.uniform(3, 58)), person, friend,
+                         amount * self.random.uniform(0.03, 0.4), tricky=BUSY)
+
+
+def generate(seed: int = 1, *, crowded: bool = False) -> Labelled:
+    """Месяц операций с разметкой. Одинаковый seed всегда даёт одинаковые данные.
+
+    crowded добавляет к тем же операциям посторонние переводы рядом с посредниками.
+    """
     world = _World(seed)
     scenes = (
         (world.chain, 5), (world.split_merge, 2), (world.ring, 3), (world.fan_in, 3), (world.structuring, 3),
@@ -257,6 +315,12 @@ def generate(seed: int = 1) -> Labelled:
         for _ in range(times):
             scene()
     world.everyday()
+    if crowded:
+        world.random = Random(f"crowded {seed}")  # своя случайность: остальные операции месяца не меняются
+        for scene in (world.fan_out, world.gathered, world.busy_hour):
+            for _ in range(3):
+                scene()
+        world.strangers()
 
     table = pd.DataFrame(world.rows).sort_values("timestamp", ignore_index=True, kind="stable")
     table.insert(0, "transaction_id", [f"S{number:05}" for number in range(1, len(table) + 1)])

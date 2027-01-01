@@ -286,7 +286,9 @@ def test_big_purchase_in_a_shop_stays_below_high_risk(book):
     for day in range(12):
         book.pay(after(days=day - 11, hours=2), f"P{day:02}", "SHOP", 9_000)
     item = book.pay(NOON, "P01", "SHOP", 900_000)
-    assert book.analyze().transfers[item].score < 70
+    analysis = book.analyze()
+    assert 40 <= analysis.transfers[item].score < 70
+    assert "похож на магазин: ему платили 12 счетов" in analysis.schemes[0].story.replace("\xa0", " ")
 
 
 def test_salary_day_is_calm(book):

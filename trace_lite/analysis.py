@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 import pandas as pd
@@ -59,7 +59,8 @@ def analyze(transactions: pd.DataFrame, config: Config = DEFAULT) -> Analysis:
     transfers = {
         item.id: assess(features.signals(item), features.calm_reason(item)) for item in ledger.transfers
     }
-    schemes = _in_order_of_review([*schemes, *_single_amounts(ledger, features, schemes, transfers, config)], transfers)
+    singles = _single_amounts(ledger, profiles, features, schemes, transfers, config)
+    schemes = _in_order_of_review([*schemes, *singles], transfers)
 
     risk = AccountRisk(ledger, profiles, schemes, transfers, config)
     assessed = {account: risk.assess(account) for account in ledger.accounts}
@@ -73,25 +74,29 @@ def analyze(transactions: pd.DataFrame, config: Config = DEFAULT) -> Analysis:
 
 
 def _single_amounts(
-    ledger: Ledger, features: Features, schemes: Sequence[Scheme],
+    ledger: Ledger, profiles: Mapping[str, Profile], features: Features, schemes: Sequence[Scheme],
     transfers: dict[str, Assessment], config: Config,
 ) -> list[Scheme]:
     """Одиночные необычные суммы тоже становятся делами, если оценка средняя или высокая."""
     covered = {item for scheme in schemes for item in scheme.transfer_ids}
     return [
-        _single_amount(item, transfers[item.id], features, config) for item in ledger.transfers
+        _single_amount(item, profiles[item.receiver], transfers[item.id], features, config) for item in ledger.transfers
         if item.id not in covered and transfers[item.id].score >= LEVEL_MEDIUM
     ]
 
 
-def _single_amount(item: Transfer, found: Assessment, features: Features, config: Config) -> Scheme:
+def _single_amount(
+    item: Transfer, receiver: Profile, found: Assessment, features: Features, config: Config
+) -> Scheme:
     amount, versus = text.money(item.amount), features.versus_usual(item)
+    payers = text.plural(receiver.payers, "счёт", "счёта", "счетов")
+    hint = (f"Получатель похож на магазин: ему платили {payers}. Вероятнее всего, это покупка."
+            if receiver.is_merchant else "Схемы вокруг не видно, стоит уточнить цель перевода.")
     return Scheme(
         kind=AMOUNT,
         transfers=(item,),
         sources=(item,),
-        story=f"{item.sender} → {item.receiver}: {amount}, {versus}. "
-              "Схемы вокруг не видно, стоит уточнить цель перевода.",
+        story=f"{item.sender} → {item.receiver}: {amount}, {versus}. {hint}",
         roles={item.sender: roles.UNUSUAL_SENDER, item.receiver: roles.UNUSUAL_RECEIVER},
         transfer_signals={},
         account_signals={  # средняя оценка операции счёт ни в чём не подозревает

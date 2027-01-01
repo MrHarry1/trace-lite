@@ -1,7 +1,8 @@
 """Сбор: за двое суток одному счёту перевели деньги много разных людей.
 
-Если собранное быстро ушло дальше, это похоже на сбор денег обманутых людей. Если суммы
-равные и остались на счёте, это похоже на складчину на подарок, и риск остаётся низким.
+Если собранное быстро ушло дальше, это похоже на сбор денег обманутых людей. Если ушла только
+часть, оценка средняя. Если суммы равные и остались на счёте, это похоже на складчину на подарок,
+и риск остаётся низким.
 
 Выводить могут и до конца сбора: пришло, ушло, пришло ещё. Поэтому идём по времени и
 засчитываем в вывод не больше того, что к этой минуте уже собрано.
@@ -10,7 +11,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from trace_lite import roles, text
@@ -31,12 +32,14 @@ class _Outcome:
     role: str  # роль счёта, который собрал деньги
     story: str  # продолжение фразы «столько-то счетов перевели столько-то»
     withdrawals: list[Transfer]  # переводы, которыми деньги вывели дальше
+    is_clear: bool = False  # вывели почти всё: каждый счёт получает вес своей роли
 
 
 def find_fan_in(ledger: Ledger, profiles: dict[str, Profile], config: Config) -> list[Scheme]:
     """Все сборы файла. Магазины и бизнес не считаем: им платят многие, и это нормально."""
     schemes = []
-    for account, incoming in sorted(ledger.incoming.items()):
+    for account, received in sorted(ledger.incoming.items()):
+        incoming = [item for item in received if not profiles[item.sender].is_payroll]  # зарплата не взнос
         rest = [] if profiles[account].is_merchant else list(incoming)
         while group := _widest_group(rest, config):
             taken = {item.id for item in group}
@@ -54,10 +57,10 @@ def _is_business(other_days: list[Transfer], config: Config) -> bool:
 
 
 def _widest_group(incoming: list[Transfer], config: Config) -> list[Transfer]:
-    """Группа поступлений с наибольшим числом отправителей в пределах окна."""
+    """Группа поступлений с наибольшим числом отправителей в пределах окна. Из равных берём самую быструю."""
     window = timedelta(hours=config.thresholds.fan_in_hours)
     best: list[Transfer] = []
-    best_size = (config.thresholds.fan_in_senders - 1, len(incoming))
+    best_size = (config.thresholds.fan_in_senders - 1, len(incoming), timedelta())
     senders: Counter[str] = Counter()
     start = 0
     for end, item in enumerate(incoming, start=1):
@@ -65,7 +68,7 @@ def _widest_group(incoming: list[Transfer], config: Config) -> list[Transfer]:
         while item.time - incoming[start].time > window:
             senders[incoming[start].sender] -= 1
             start += 1
-        size = (sum(1 for count in senders.values() if count), end - start)
+        size = (sum(1 for count in senders.values() if count), end - start, incoming[start].time - item.time)
         if size > best_size:
             best, best_size = incoming[start:end], size
     return best
@@ -92,13 +95,17 @@ def _outcome(
         and item.amount > paid[item.receiver]
     ]
     withdrawals, moved = _withdrawn(group, sent)
-    if moved >= total * limits.cash_out_share:
-        story = _cash_out_story(group, withdrawals, moved / total)
-        return _Outcome(FAN_IN, weights.fan_in, roles.COLLECTOR, story, withdrawals)
+    gone = moved / total
+    if gone >= limits.cash_out_begun:
+        is_clear = gone >= limits.cash_out_share
+        return _Outcome(FAN_IN, weights.fan_in if is_clear else weights.collection_waiting, roles.COLLECTOR,
+                        _cash_out_story(group, withdrawals, gone), withdrawals, is_clear)
+    story = "за сутки после сбора " + (
+        "дальше ушло меньше половины" if withdrawals else "крупных переводов дальше не было")
     if _is_equal(group):
-        story = "суммы равные и остались на счёте: похоже на складчину"
+        story = f"суммы равные, {story}: похоже на складчину"
         return _Outcome(COLLECTION, weights.collection_equal, roles.HOLDER, story, [])
-    return _Outcome(COLLECTION, weights.collection_waiting, roles.HOLDER, "деньги пока на счёте", [])
+    return _Outcome(COLLECTION, weights.collection_waiting, roles.HOLDER, story, [])
 
 
 def _withdrawn(group: list[Transfer], sent: list[Transfer]) -> tuple[list[Transfer], float]:
@@ -138,28 +145,29 @@ def _describe(account: str, group: list[Transfer], outcome: _Outcome, config: Co
     span = text.duration(group[-1].time - group[0].time)
     fact = f"{people} за {span} перевели {text.money(total)}"
 
+    def part(played: str, reason: str) -> Signal:
+        """Признак для счёта. Пока вывели не всё, вес роли слишком велик, и счёт получает вес самого дела."""
+        by_role = role_signal(kind, played, reason, config)
+        return by_role if outcome.is_clear else replace(by_role, weight=min(weight, by_role.weight))
+
     transfer_signals = {
         item.id: Signal(kind, weight, f"Часть сбора: {fact} на один счёт, {outcome.story}") for item in group
     }
     account_roles = {account: role}
     account_signals = {
-        account: Signal(kind, weight if role == roles.HOLDER else config.weights.by_role[role],
-                        f"Получил {text.money(total)} от {len(senders)} счетов за {span}, {outcome.story}",
-                        is_supporting=role in roles.PASSIVE)
-    }
+        account: part(role, f"Получил {text.money(total)} от {len(senders)} счетов за {span}, {outcome.story}")}
     for item in outcome.withdrawals:
         transfer_signals[item.id] = Signal(kind, weight, f"Вывод сбора: {fact}, {outcome.story}")
         if item.receiver not in senders:
             account_roles[item.receiver] = roles.FINAL
-            account_signals[item.receiver] = role_signal(
-                kind, roles.FINAL,
-                f"Сюда ушли деньги, собранные с {len(senders)} счетов: {text.money(item.amount)}", config)
+            account_signals[item.receiver] = part(
+                roles.FINAL, f"Сюда ушли деньги, собранные с {len(senders)} счетов: {text.money(item.amount)}")
     for sender in senders:
         account_roles[sender] = roles.PAYER
         if outcome.withdrawals or not _is_equal(group):
-            account_signals[sender] = role_signal(
-                kind, roles.PAYER,
-                f"Перевёл деньги на {account}, куда за {span} платили {people}. Владелец мог пострадать", config)
+            account_signals[sender] = part(
+                roles.PAYER,
+                f"Перевёл деньги на {account}, куда за {span} платили {people}. Владелец мог пострадать")
 
     return Scheme(
         kind=kind,

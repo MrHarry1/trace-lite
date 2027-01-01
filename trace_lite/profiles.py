@@ -51,17 +51,24 @@ def _profile(account: str, ledger: Ledger, limits: Thresholds) -> Profile:
         opened=opened,
         is_merchant=not sent and payers >= limits.merchant_payers
         and active_days >= limits.merchant_days,
-        is_payroll=_has_payroll(sent, limits),
+        is_payroll=_has_payroll(account, ledger, limits),
     )
 
 
-def _has_payroll(sent: list[Transfer], limits: Thresholds) -> bool:
-    """Есть ли дневная рассылка многим получателям за короткое время."""
-    window = timedelta(hours=limits.payroll_hours)
+def _has_payroll(account: str, ledger: Ledger, limits: Thresholds) -> bool:
+    """Есть ли дневная рассылка многим получателям за короткое время.
+
+    Работодатель платит из своих денег. Если больше половины суммы пришло на счёт только что,
+    это не зарплата: так посредник раздаёт чужие деньги.
+    """
+    window, just_now = timedelta(hours=limits.payroll_hours), timedelta(minutes=limits.transit_minutes)
     day_start, day_end = limits.payroll_day
-    daytime = [item for item in sent if day_start <= item.time.hour < day_end]
+    daytime = [item for item in ledger.outgoing.get(account, []) if day_start <= item.time.hour < day_end]
     for index, first in enumerate(daytime):
-        receivers = {item.receiver for item in daytime[index:] if item.time - first.time <= window}
-        if len(receivers) >= limits.payroll_receivers:
+        batch: list[Transfer] = [item for item in daytime[index:] if item.time - first.time <= window]
+        if len({item.receiver for item in batch}) < limits.payroll_receivers:
+            continue
+        arrived = ledger.received_before(account, batch[-1].time, batch[-1].time - first.time + just_now)
+        if sum(item.amount for item in arrived) <= sum(item.amount for item in batch) / 2:
             return True
     return False

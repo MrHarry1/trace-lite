@@ -100,10 +100,15 @@ def opened() -> Opened | None:
     return Opened(name, content, *_process(content))
 
 
+def demo() -> Opened:
+    """Демо-файл организаторов: на нём работает страница «Испытание»."""
+    content = DEMO.read_bytes()
+    return Opened(DEMO.name, content, *_process(content))
+
+
 def opened_or_demo() -> Opened:
     """Текущий файл, а если его нет, то демо-файл: странице «Метод» нужны живые примеры."""
-    content = DEMO.read_bytes()
-    return opened() or Opened(DEMO.name, content, *_process(content))
+    return opened() or demo()
 
 
 def keep(name: str, options: Sequence[object]) -> dict[str, object]:
@@ -115,7 +120,7 @@ def keep(name: str, options: Sequence[object]) -> dict[str, object]:
 
 
 def keep_number(name: str, first: int) -> dict[str, object]:
-    """То же для поля с числом: сначала в нём стоит first."""
+    """То же для числа в поле или на ползунке: сначала там стоит first."""
     st.session_state[f"{name}_widget"] = st.session_state.setdefault(name, first)
     return {"key": f"{name}_widget", "on_change": _remember, "args": (name,)}
 

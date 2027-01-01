@@ -3,66 +3,18 @@
 from collections.abc import Sequence
 from html import escape
 
-import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from trace_lite import assistant, roles, text
 from trace_lite.advice import ADVICE, VICTIM_NOTE, Advice, account_advice, doubt
 from trace_lite.analysis import Analysis
-from trace_lite.config import HIGH, LOW, MEDIUM
-from trace_lite.ledger import Transfer
-from trace_lite.network import Group, View, account_view, group_view, scheme_view
+from trace_lite.network import Group, account_view, group_view
 from trace_lite.report import account_report, scheme_report
 from trace_lite.schemes.base import Scheme
 from ui import network_figures, state, style
-from ui.widgets import account_summary, ask_for_file, mark_button, shortened, why, with_risk_colors
+from ui.widgets import account_summary, ask_for_file, draw, draw_case, mark_button, transfers_table, why
 
 WHOLE = "Вся сеть"
-
-
-def legend(*, has_widths: bool = True) -> str:
-    """Что означают цвет, форма узла и толщина стрелки."""
-    risks = ((HIGH, "высокий риск"), (MEDIUM, "средний"), (LOW, "низкий"))
-    shapes = [
-        (15, 15, '<path d="M7.5 0 15 7.5 7.5 15 0 7.5Z"/>', "получил и отправил дальше"),
-        (13, 13, '<path d="M0 0h13v13H0Z"/>', "собрал или получил в конце"),
-    ]
-    if has_widths:
-        shapes.append((30, 10, '<path d="M0 3h19V0l11 5-11 5V7H0Z"/>', "чем толще стрелка, тем больше сумма"))
-    items = [f'<i style="background:{style.FILL[level]}"></i>{name}' for level, name in risks]
-    for width, height, path, name in shapes:
-        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
-               f'<g fill="{style.MUTED}">{path}</g></svg>')
-        items.append(style.picture(svg, width, height) + name)
-    return f'<div class="t-key">{"".join(f"<span>{item}</span>" for item in items)}</div>'
-
-
-def draw(figure: go.Figure, view: View, *, is_big: bool = False, fits_phone: bool = False) -> None:
-    """Показывает граф. Нажатие на узел открывает этот счёт, а на телефоне счёт выбирают кнопкой под рисунком."""
-    clicks = st.session_state.setdefault("clicks", 0)
-    is_phone = state.is_phone()
-    if is_phone:
-        figure.update_layout(dragmode=False)  # палец листает страницу, а не двигает рисунок
-    has_tools = is_big and not is_phone
-    with st.container(key="swipe" if is_phone and not fits_phone else "graph"):
-        event = st.plotly_chart(
-            figure, theme=None, on_select="rerun", selection_mode="points", key=f"graph_{clicks}",
-            config={"displayModeBar": has_tools, "scrollZoom": has_tools, "displaylogo": False,
-                    "modeBarButtonsToRemove": ["select2d", "lasso2d", "autoScale2d", "toImage"]})
-    if is_phone and not fits_phone:
-        style.note("Рисунок шире экрана: листайте его вбок.")
-    style.html(legend(has_widths=not is_big))  # на карте всей сети стрелки одинаковые
-    if is_phone:
-        chosen = None if is_big else st.pills("Открыть счёт", list(view.positions), key=f"open_{clicks}")
-    else:
-        style.note("Нажмите на узел, чтобы открыть этот счёт.")
-        names = (point.get("customdata") for point in event.selection.points)
-        chosen = next((name for name in names if isinstance(name, str)), None)
-    if chosen:
-        st.session_state["clicks"] += 1  # новый ключ сбрасывает выделение на рисунке
-        state.show_account(chosen)
-        st.rerun()
 
 
 def advice(found: Advice | None) -> None:
@@ -70,24 +22,6 @@ def advice(found: Advice | None) -> None:
     if found:
         style.html(f"<p><b>Что проверить.</b> {escape(found.check)}</p>"
                    f"<p><b>Возможное честное объяснение.</b> {escape(found.innocent)}</p>")
-
-
-def transfers_table(analysis: Analysis, transfers: Sequence[Transfer]) -> None:
-    """Операции с оценкой и главной причиной."""
-    table = shortened(pd.DataFrame({
-        "Риск": [analysis.transfers[item.id].score for item in transfers],
-        "Операция": [item.id for item in transfers], "Время": [item.time for item in transfers],
-        "Отправитель": [item.sender for item in transfers], "Получатель": [item.receiver for item in transfers],
-        "Сумма, ₸": [item.amount for item in transfers],
-        "Главная причина": [analysis.transfers[item.id].reasons[0] for item in transfers],
-    }))
-    st.dataframe(
-        with_risk_colors(table, "Риск"), hide_index=True,
-        column_config={
-            "Время": st.column_config.DatetimeColumn(format="DD.MM HH:mm"),
-            "Сумма, ₸": st.column_config.NumberColumn(format="localized"),
-            "Главная причина": st.column_config.TextColumn(width="large"),
-        })
 
 
 def case_buttons(schemes: Sequence[Scheme], place: str) -> None:
@@ -112,9 +46,7 @@ def case(analysis: Analysis) -> None:
     found = analysis.riskiest(scheme)
     left, right = st.columns([5, 2], gap="large")
     with left:
-        view = scheme_view(analysis, scheme)
-        vertical = network_figures.turned(view, scheme) if state.is_phone() else None
-        draw(network_figures.scheme_figure(vertical or view, scheme, analysis), view, fits_phone=vertical is not None)
+        draw_case(analysis, scheme)
         st.subheader("Операции по порядку")
         transfers_table(analysis, scheme.transfers)
     with right:

@@ -8,11 +8,13 @@ import streamlit as st
 
 from trace_lite import codes, text
 from trace_lite.analysis import Analysis
-from trace_lite.config import DEFAULT, LEVEL_HIGH
-from trace_lite.scoring import Assessment
+from trace_lite.config import DEFAULT, LEVEL_HIGH, LEVEL_MEDIUM
+from trace_lite.scoring import Assessment, Signal, combine
 from ui import charts, state, style
+from ui.widgets import numbers_table
 
 LIMITS, WEIGHTS = DEFAULT.thresholds, DEFAULT.weights
+SMALL = (WEIGHTS.night, WEIGHTS.new_recipient, WEIGHTS.near_limit, WEIGHTS.new_account)
 
 
 def percent(share: float) -> str:
@@ -68,12 +70,17 @@ def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
     steps_up = ", ".join(f"{step:.0f}" for step in LIMITS.amount_steps)
     return [
         (codes.CHAIN, f"Счёт получил от {large} и за {LIMITS.transit_minutes} минут отправил дальше не меньше "
-                      f"{percent(LIMITS.transit_keep)}", weight(WEIGHTS.chain)),
+                      f"{percent(LIMITS.transit_keep)}, одной суммой или частями. Посторонние переводы того же часа "
+                      "в цепочку не входят", weight(WEIGHTS.chain)),
         (codes.SPLIT_MERGE, "Сумму разделили на части, и части сошлись на одном счёте", weight(WEIGHTS.split_merge)),
-        (codes.RING, f"Деньги обошли от 3 до {LIMITS.ring_max_steps} счетов и вернулись отправителю, на каждом шаге "
+        (codes.RING, f"Деньги обошли от 3 до {LIMITS.ring_max_steps} счетов и вернулись отправителю. Каждый следующий "
+                     f"перевод сделан не позже чем через {LIMITS.ring_hours} часа после предыдущего, на каждом шаге "
                      f"сохранилось не меньше {percent(LIMITS.ring_keep)}", weight(WEIGHTS.ring)),
-        (codes.FAN_IN, f"От {LIMITS.fan_in_senders} отправителей за {LIMITS.fan_in_hours} часов, и за сутки ушло "
-                       f"больше {percent(LIMITS.cash_out_share)} собранного", weight(WEIGHTS.fan_in)),
+        (codes.FAN_IN, f"От {LIMITS.fan_in_senders} отправителей за {LIMITS.fan_in_hours} часов, и не позже суток "
+                       f"после последнего перевода ушло не меньше {percent(LIMITS.cash_out_share)} собранного. "
+                       "Вывод, начатый ещё во время сбора, тоже считается. Если ушло от "
+                       f"{percent(LIMITS.cash_out_begun)} до {percent(LIMITS.cash_out_share)}, вес "
+                       f"{weight(WEIGHTS.collection_waiting)}", weight(WEIGHTS.fan_in)),
         (codes.STRUCTURING, f"От {LIMITS.series_min} переводов за сутки, каждый до {near} ниже круглого порога",
          weight(WEIGHTS.structuring)),
         (codes.NIGHT_BURST, f"Ночью подряд от {LIMITS.night_burst_min} получателей, пауза до "
@@ -86,7 +93,7 @@ def rules(analysis: Analysis) -> list[tuple[str, str, str]]:
                            "Без других признаков выше 69 не поднимает",
          weight((WEIGHTS.two_cities_online, WEIGHTS.two_cities))),
         (codes.DAY_BURST, f"Днём подряд от {LIMITS.day_burst_min} получателей", weight(WEIGHTS.day_burst)),
-        (codes.COLLECTION, "Много отправителей, но деньги остались на счёте",
+        (codes.COLLECTION, "Много отправителей, но за сутки после сбора дальше ушло меньше половины",
          weight((WEIGHTS.collection_equal, WEIGHTS.collection_waiting))),
         (codes.NEW_ACCOUNT, f"Счёту до {LIMITS.new_account_days} дней, а сумма от {large}. Без других признаков "
                             "выше 69 не поднимает", weight(WEIGHTS.new_account)),
@@ -107,6 +114,42 @@ def features(analysis: Analysis) -> None:
     ], columns=["Признак", "Когда срабатывает", "Вес", "Чья идея", "Операций"]).set_index("Признак"))
     style.note(f"Признака с весом от {weight(LEVEL_HIGH / 100)} достаточно для высокого риска. "
                "Все пороги и веса лежат в одном файле trace_lite/config.py.")
+
+
+def small_signs() -> None:
+    """Почему у мелких признаков маленький вес и почему он именно такой."""
+    st.subheader("Почему мелкие признаки весят мало")
+    left, right = st.columns([5, 4], gap="large")
+    with left:
+        style.paragraphs([
+            ("По одному они ничего не доказывают.",
+             "Ночью платят и честные люди. На наших проверочных месяцах 788 операций имели только один мелкий "
+             "признак, и ни одна из них не была подозрительной."),
+            ("Вместе они тоже остаются в низком риске.",
+             f"Все четыре сразу дают {together(SMALL)} баллов, а средний риск начинается с {LEVEL_MEDIUM}. "
+             "Поэтому больше веса им дать нельзя: прибавьте любому из них 0,05, и граница будет пройдена."),
+            ("Они уточняют порядок.",
+             f"Если сумма в 10 раз выше обычной, оценка {together(WEIGHTS.amount[3:4])}. Если это ещё и ночной "
+             f"перевод новому получателю, то {together((WEIGHTS.amount[3], WEIGHTS.night, WEIGHTS.new_recipient))}, "
+             "и операция поднимается в очереди."),
+            ("От точного веса список почти не зависит.",
+             "Мы обнуляли эти веса и увеличивали их до трёх раз: список из 102 операций не изменился ни разу."),
+        ])
+    with right:
+        numbers_table("signs", ("Признак", "Вес", "У честных", "У подозрительных"), [
+            (codes.NAMES[codes.NIGHT], weight(WEIGHTS.night), "2,9%", "8,4%"),
+            (codes.NAMES[codes.NEW_RECIPIENT], weight(WEIGHTS.new_recipient), "0,9%", "38%"),
+            (codes.NAMES[codes.NEAR_LIMIT], weight(WEIGHTS.near_limit), "0,1%", "4,2%"),
+            (codes.NAMES[codes.NEW_ACCOUNT], weight(WEIGHTS.new_account), "0,1%", "19%"),
+        ])
+        style.note("Какая часть операций имеет этот признак. Новый получатель и новый счёт у подозрительных "
+                   "встречаются намного чаще, но почти всегда вместе с необычной суммой: она уже дала свои баллы. "
+                   "Повторить расчёт: python -m research.weights")
+
+
+def together(weights: Sequence[float]) -> int:
+    """Оценка операции, у которой сработали признаки с такими весами."""
+    return combine(Signal("", value, "") for value in weights)
 
 
 # --- Собственные идеи ---------------------------------------------------------------------------
@@ -209,8 +252,10 @@ def boundaries() -> None:
             "переводу честную покупку от обмана не отличить.\n"
             "- **Медленный сбор.** Если деньги вывели позже чем через сутки, оценка останется средней. "
             f"Сбор меньше чем с {LIMITS.fan_in_senders} человек система не заметит.\n"
-            "- **Обычная сумма в другом городе** останется в среднем риске: одной скорости мало, "
-            "чтобы подозревать человека.")
+            "- **Части среди посторонних переводов.** Если деньги ушли частями, а чужих переводов в тот же час больше "
+            f"{percent(LIMITS.transit_strangers)} суммы, состав цепочки остаётся предположением, и оценка средняя.\n"
+            "- **Два города при обычных суммах** останутся в среднем риске: одной скорости мало, чтобы подозревать "
+            "человека. Такие дела собраны в разделе «Уточнить».")
     with right:
         st.subheader("Чего система не делает")
         st.markdown(
@@ -225,6 +270,7 @@ file = state.opened_or_demo()
 st.title("Как считается оценка")
 formula(file.analysis)
 features(file.analysis)
+small_signs()
 ideas(file.analysis)
 borders()
 quality()

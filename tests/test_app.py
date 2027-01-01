@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 
 PAGES = {
     "Риски": "ui/pages/risks.py", "Граф": "ui/pages/graph.py",
-    "План": "ui/pages/plan.py", "Метод": "ui/pages/method.py",
+    "План": "ui/pages/plan.py", "Испытание": "ui/pages/trial.py", "Метод": "ui/pages/method.py",
 }
 
 
@@ -293,3 +293,52 @@ def test_choice_survives_moving_between_pages(opened):
     opened.switch_page(PAGES["Метод"]).run()
     opened.switch_page(PAGES["Граф"]).run()
     assert opened.selectbox[0].value == "ring-T000367"
+
+
+# --- Испытание ----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def trial() -> AppTest:
+    """Страница «Испытание». Открывать файл для неё не нужно."""
+    app = start().switch_page(PAGES["Испытание"]).run()
+    assert not app.exception
+    return app
+
+
+def test_hidden_scheme_is_found_on_the_page(trial):
+    shown = words(trial)
+    assert "Схема найдена целиком: 4 операции из 4" in shown
+    assert "Посторонних переводов рядом: 6, в дело попало: 0" in shown
+
+
+def test_page_explains_which_border_is_crossed(trial):
+    trial.select_slider(key="trial_chain_pause_widget").set_value(90).run()
+    shown = words(trial)
+    assert "Схему система не видит" in shown
+    assert "Пауза у посредника: 90 мин, а система ищет до 60 мин" in shown
+    assert "4 операции из 4 всё равно в списке на проверку" in shown
+    assert not [button for button in trial.button if button.label == "Открыть на графе"]
+
+
+def test_dots_under_the_slider_show_the_border(trial):
+    dots = next(str(part.value) for part in trial.html if "60\u00a0мин: " in str(part.value))
+    looks = re.findall(r'class="(\w+)" style="[^"]+" title="(\d+)', dots)
+    assert [look for look, _ in looks] == ["whole"] * 8 + ["missed"] * 4
+    assert looks[7][1] == "60"
+
+
+def test_hidden_scheme_opens_on_the_graph(trial):
+    next(button for button in trial.button if button.label == "Открыть на графе").click().run()
+    assert not trial.exception
+    assert trial.title[0].value == "Путь денег"
+    assert "400 000 ₸ прошли через 3 посредников" in words(trial)
+    trial.switch_page(PAGES["Риски"]).run()
+    assert "Они складываются в 28 дел" in words(trial)
+
+
+def test_page_shows_honest_people_too(trial):
+    assert "В список на проверку попали 2" in words(trial)
+    table = trial.dataframe[1].value
+    assert len(table) == 7
+    assert set(table.loc[table["Риск"] >= 70, "История"]) == {"Аренда", "Машина"}

@@ -63,6 +63,12 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-key i {{ width: 12px; height: 12px; border-radius: 50%; flex: none; }}
 .t-key img {{ flex: none; }}
 
+.st-key-knobs [data-testid="stSliderTickBar"] {{ display: none; }}  /* крайние значения ложатся на точки */
+.t-dots {{ display: flex; justify-content: space-between; margin-top: -0.35rem; }}
+:is(.t-dots, .t-dot-key) i {{ width: 10px; height: 10px; border-radius: 50%; border: 2px solid; flex: none; }}
+:is(.t-dots, .t-dot-key) .whole {{ background: currentColor; }}
+:is(.t-dots, .t-dot-key) .part {{ background: linear-gradient(90deg, currentColor 50%, transparent 50%); }}
+
 .t-reasons {{ margin: 0; list-style: none; display: grid; gap: 0.6rem; }}
 .t-reasons li {{ display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.75rem; align-items: baseline;
   line-height: 1.45; margin: 0; }}

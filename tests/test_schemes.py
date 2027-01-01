@@ -6,6 +6,7 @@ import pytest
 from conftest import NOON, Book
 
 from trace_lite import Analysis, roles
+from trace_lite.advice import doubt
 from trace_lite.codes import (
     AMOUNT,
     CHAIN,
@@ -223,9 +224,26 @@ def test_gift_collection_stays_calm(book):
     assert max(scores(analysis, items)) < 40
 
 
-def test_unclear_collection_gets_medium_risk(book):
+def test_collection_without_a_fast_cash_out_gets_medium_risk(book):
     items = collection(book, is_equal=False, share_out=0.3)
-    assert all(40 <= score < 70 for score in scores(book.analyze(), items[:-1]))
+    analysis = book.analyze()
+    assert all(40 <= score < 70 for score in scores(analysis, items[:-1]))
+    assert "дальше ушло меньше половины" in found_collection(analysis).story
+
+
+def test_partly_cashed_out_collection_says_how_much_is_gone(book):
+    """Ушло 60%: вывод виден и входит в дело, но для высокого риска этого мало."""
+    for day in range(4):  # такие суммы для счёта обычные, сами по себе они не подозрительны
+        book.pay(after(days=day - 9), "BOX", "P09", 40_000)
+    items = collection(book, is_equal=False, share_out=0.6)
+    analysis = book.analyze()
+    case = found_collection(analysis)
+    assert case.kind == FAN_IN
+    assert case.transfer_ids == set(items)
+    assert "затем 60% суммы ушли дальше через 2 ч" in case.story.replace("\u00a0", " ")
+    assert all(40 <= score < 70 for score in scores(analysis, items))
+    assert max(analysis.accounts[name].score for name in ("BOX", "OUT")) < 70
+    assert "меньше 70% собранного" in doubt(analysis, case)
 
 
 def test_series_below_the_limit(book):
@@ -320,6 +338,16 @@ def test_own_money_sent_during_a_collection_is_not_a_cash_out(book):
     analysis = book.analyze()
     assert found_collection(analysis).kind == COLLECTION
     assert max(scores(analysis, items)) < 70
+
+
+def test_salary_is_not_a_contribution(book):
+    """Зарплата пришла во время сбора. Вместе с ней ушло бы меньше половины, но это не взнос."""
+    items = collection(book, is_equal=False, share_out=0.95)
+    for k in range(12):
+        book.pay(after(hours=3, minutes=2 * k), "FIRM", "BOX" if k == 0 else f"P{k + 7:02}", 180_000 + 9_000 * k)
+    case = found_collection(book.analyze())
+    assert case.kind == FAN_IN
+    assert case.transfer_ids == set(items)
 
 
 def test_returned_contributions_are_not_a_cash_out(book):

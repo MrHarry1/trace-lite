@@ -15,16 +15,18 @@ from trace_lite.schemes.two_cities import find_two_cities
 
 
 def find_schemes(ledger: Ledger, profiles: dict[str, Profile], config: Config) -> list[Scheme]:
-    """Запускает все поиски. Цепочка, целиком лежащая внутри круга, отдельно не показывается."""
-    rings = find_rings(ledger, config)
+    """Запускает все поиски. Дела могут пересекаться: у одной операции бывает два повода для проверки.
+
+    Только цепочка, целиком лежащая внутри круга или сбора, отдельно не показывается: это то же самое дело.
+    """
+    wider = [*find_rings(ledger, config), *find_fan_in(ledger, profiles, config)]
     chains = [
         chain for chain in find_chains(ledger, profiles, config)
-        if not any(chain.transfer_ids <= ring.transfer_ids for ring in rings)
+        if not any(chain.transfer_ids <= scheme.transfer_ids for scheme in wider)
     ]
     found = [
         *chains,
-        *rings,
-        *find_fan_in(ledger, profiles, config),
+        *wider,
         *find_structuring(ledger, profiles, config),
         *find_bursts(ledger, profiles, config),
         *find_two_cities(ledger, profiles, config),

@@ -58,7 +58,7 @@ def _describe(series: list[Transfer], kind: str, config: Config) -> Scheme:
     return Scheme(
         kind=kind,
         transfers=tuple(series),
-        amount=total,
+        sources=tuple(series),
         story=f"Со счёта {sender} ушли {text.money(total)}: {fact}.",
         roles={sender: roles.SERIES_SENDER}
         | dict.fromkeys(receivers, roles.NIGHT_RECEIVER if at_night else roles.SERIES_RECEIVER),

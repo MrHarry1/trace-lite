@@ -135,6 +135,27 @@ def test_money_in_a_ring(book):
     assert "круг из 3" in analysis.transfers[items[0]].reasons[0]
 
 
+def test_ring_reasons_show_how_much_came_back(book):
+    """Ушло 90 000, вернулось 87 000: объяснение не должно обещать, что вернулось всё."""
+    items = ring(book, "P01")
+    analysis = book.analyze()
+    texts = [analysis.schemes[0].story, analysis.accounts["P05"].reasons[0]]
+    texts += [analysis.transfers[item].reasons[0] for item in items]
+    for content in (content.replace("\u00a0", " ") for content in texts):
+        assert "90 000 ₸" in content
+        assert "вернулось 87 000 ₸ (97%)" in content
+        assert "90 000 ₸ вернулись" not in content
+
+
+@pytest.mark.parametrize(("pause", "is_ring"), [(23, True), (25, False)])
+def test_next_step_of_a_ring_comes_within_a_day(book, pause, is_ring):
+    """Срок отсчитывается от шага к шагу, поэтому весь круг может занять несколько суток."""
+    route = ["P01", "P05", "P09", "P13", "P01"]
+    for step in range(4):
+        book.pay(after(hours=pause * step), route[step], route[step + 1], 90_000 - 1_500 * step)
+    assert (RING in kinds(book.analyze())) == is_ring
+
+
 def test_open_route_is_not_a_ring(book):
     items = ring(book, "P13")
     analysis = book.analyze()
@@ -256,3 +277,98 @@ def test_salary_day_is_calm(book):
     assert max(scores(analysis, items)) == 0
     assert analysis.roles["FIRM"] == roles.EMPLOYER
     assert "зарплатную рассылку" in analysis.transfers[items[0]].reasons[0]
+
+
+# --- Вывод денег до конца сбора ----------------------------------------------------------------
+
+
+def payments(book: Book) -> tuple[list[str], int]:
+    """Семь человек платят раз в два часа: 9 000, 10 300 и так далее."""
+    amounts = [9_000 + 1_300 * k for k in range(7)]
+    return [book.pay(after(hours=2 * k), f"P{k:02}", "BOX", amount) for k, amount in enumerate(amounts)], sum(amounts)
+
+
+def found_collection(analysis: Analysis):
+    return next(scheme for scheme in analysis.schemes if scheme.kind in (FAN_IN, COLLECTION))
+
+
+def test_money_leaves_before_the_last_payment(book):
+    """Собрал, вывел, собрал ещё: вывод считается, а в объяснении сказано, что он был до конца сбора."""
+    items, _ = payments(book)
+    items += [book.pay(after(hours=7), "BOX", "OUT", 40_000), book.pay(after(hours=11), "BOX", "OUT", 32_000)]
+    analysis = book.analyze()
+    case = found_collection(analysis)
+    assert case.kind == FAN_IN
+    assert case.transfer_ids == set(items)
+    assert min(scores(analysis, items)) >= 70
+    assert "80% суммы ушли дальше ещё до конца сбора" in case.story
+    assert "минуту" not in case.story
+
+
+def test_money_leaves_in_several_steps(book):
+    _, total = payments(book)
+    book.pay(after(hours=7), "BOX", "OUT", 40_000)
+    book.pay(after(hours=15), "BOX", "OUT", round(total * 0.95) - 40_000)
+    story = found_collection(book.analyze()).story.replace("\u00a0", " ")
+    assert "95% суммы ушли дальше: первый вывод ещё до конца сбора, последний через 3 ч после него" in story
+
+
+def test_own_money_sent_during_a_collection_is_not_a_cash_out(book):
+    """После первого взноса собрано 9 000, поэтому перевод на 80 000 не может быть выводом сбора."""
+    items, _ = payments(book)
+    book.pay(after(hours=1), "BOX", "OUT", 80_000)
+    analysis = book.analyze()
+    assert found_collection(analysis).kind == COLLECTION
+    assert max(scores(analysis, items)) < 70
+
+
+def test_returned_contributions_are_not_a_cash_out(book):
+    """Поездку отменили, и организатор вернул каждому его взнос."""
+    items, _ = payments(book)
+    returned = [book.pay(after(hours=14, minutes=20 * k), "BOX", f"P{k:02}", 9_000 + 1_300 * k) for k in range(7)]
+    analysis = book.analyze()
+    assert found_collection(analysis).kind == COLLECTION
+    assert max(scores(analysis, [*items, *returned])) < 70
+
+
+# --- Пересекающиеся дела -----------------------------------------------------------------------
+
+
+def split_below_the_limit(book: Book) -> tuple[str, list[str]]:
+    """Посредник получил 150 000 и отправил дальше тремя переводами чуть ниже 50 000."""
+    income = book.pay(NOON, "P01", "HUB", 150_000)
+    return income, [book.pay(after(minutes=10 + 10 * k), "HUB", f"A{k}", 49_900 - 100 * k) for k in range(3)]
+
+
+def test_operation_from_two_cases_has_both_reasons(book):
+    _, parts = split_below_the_limit(book)
+    analysis = book.analyze()
+    cases = {scheme.kind: scheme for scheme in analysis.schemes}
+    assert cases.keys() == {CHAIN, STRUCTURING}
+    assert cases[CHAIN].transfer_ids & cases[STRUCTURING].transfer_ids == set(parts)
+    for item in parts:
+        found = analysis.transfers[item]
+        assert {CHAIN, STRUCTURING} <= {signal.code for signal in found.signals}
+        assert found.reasons[0].startswith("Звено")
+        assert found.reasons[1].startswith("Серия")
+        assert sum(points for _, points in found.contributions()) == found.score <= 100
+
+
+def test_second_case_raises_the_score_of_the_account(book):
+    """Счёт замечен в двух делах: оценка выше, чем за каждое по отдельности, обе причины на виду."""
+    split_below_the_limit(book)
+    found = book.analyze().accounts["HUB"]
+    alone = Book()
+    alone.pay(NOON, "P01", "HUB", 150_000)
+    alone.pay(after(minutes=10), "HUB", "A0", 149_000)
+    assert found.score > alone.analyze().accounts["HUB"].score
+    assert {signal.code for signal in found.signals} >= {CHAIN, STRUCTURING}
+
+
+def test_chain_inside_a_collection_is_not_shown_twice(book):
+    """Шестеро заплатили за полчаса, и деньги сразу ушли: это и сбор, и цепочка, но дело одно."""
+    items = [book.pay(after(minutes=6 * k), f"P{k:02}", "BOX", 20_000 + 1_000 * k) for k in range(6)]
+    items.append(book.pay(after(minutes=50), "BOX", "OUT", 128_000))
+    analysis = book.analyze()
+    assert [scheme.kind for scheme in analysis.schemes] == [FAN_IN]
+    assert analysis.schemes[0].transfer_ids == set(items)

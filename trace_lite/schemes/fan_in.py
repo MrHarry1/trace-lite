@@ -2,6 +2,9 @@
 
 Если собранное быстро ушло дальше, это похоже на сбор денег обманутых людей. Если суммы
 равные и остались на счёте, это похоже на складчину на подарок, и риск остаётся низким.
+
+Выводить могут и до конца сбора: пришло, ушло, пришло ещё. Поэтому идём по времени и
+засчитываем в вывод не больше того, что к этой минуте уже собрано.
 """
 
 from __future__ import annotations
@@ -79,20 +82,51 @@ def _outcome(
     """Проверяет, ушли деньги дальше или остались на счёте."""
     limits, weights = config.thresholds, config.weights
     total = sum(item.amount for item in group)
+    paid: Counter[str] = Counter()
+    for item in group:
+        paid[item.sender] += item.amount
     until = group[-1].time + timedelta(hours=limits.cash_out_hours) - group[0].time
-    withdrawals = [  # покупки в магазине и мелкие переводы выводом не считаем
+    sent = [  # покупки в магазине, мелочь и возврат денег плательщику выводом не считаем
         item for item in ledger.sent_after(account, group[0].time, until)
         if item.amount >= total * limits.cash_out_part and not profiles[item.receiver].is_merchant
+        and item.amount > paid[item.receiver]
     ]
-    moved = sum(item.amount for item in withdrawals)
+    withdrawals, moved = _withdrawn(group, sent)
     if moved >= total * limits.cash_out_share:
-        story = (f"затем {text.percent(min(1.0, moved / total))} суммы ушли дальше "
-                 f"{text.after(withdrawals[-1].time - group[-1].time)}")
+        story = _cash_out_story(group, withdrawals, moved / total)
         return _Outcome(FAN_IN, weights.fan_in, roles.COLLECTOR, story, withdrawals)
     if _is_equal(group):
         story = "суммы равные и остались на счёте: похоже на складчину"
         return _Outcome(COLLECTION, weights.collection_equal, roles.HOLDER, story, [])
     return _Outcome(COLLECTION, weights.collection_waiting, roles.HOLDER, "деньги пока на счёте", [])
+
+
+def _withdrawn(group: list[Transfer], sent: list[Transfer]) -> tuple[list[Transfer], float]:
+    """Переводы, которыми вывели собранное, и сумма вывода.
+
+    Если счёт отправил больше, чем собрал к этой минуте, остальное он добавил из своих денег.
+    """
+    withdrawals, moved, collected = [], 0.0, 0.0
+    arrived = {item.id for item in group}
+    for item in by_time([*group, *sent]):
+        if item.id in arrived:
+            collected += item.amount
+        elif collected > moved:
+            withdrawals.append(item)
+            moved = min(collected, moved + item.amount)
+    return withdrawals, moved
+
+
+def _cash_out_story(group: list[Transfer], withdrawals: list[Transfer], share: float) -> str:
+    """Сколько ушло и когда: после сбора, ещё до его конца или в несколько приёмов."""
+    end = group[-1].time
+    gone = f"{text.percent(share)} суммы ушли дальше"
+    if withdrawals[-1].time < end:
+        return f"{gone} ещё до конца сбора"
+    later = text.after(withdrawals[-1].time - end)
+    if withdrawals[0].time < end:
+        return f"{gone}: первый вывод ещё до конца сбора, последний {later} после него"
+    return f"затем {gone} {later}"
 
 
 def _describe(account: str, group: list[Transfer], outcome: _Outcome, config: Config) -> Scheme:
@@ -130,7 +164,7 @@ def _describe(account: str, group: list[Transfer], outcome: _Outcome, config: Co
     return Scheme(
         kind=kind,
         transfers=by_time([*group, *outcome.withdrawals]),
-        amount=total,
+        sources=tuple(group),
         story=f"{fact} на {account}, {outcome.story}.",
         roles=account_roles,
         transfer_signals=transfer_signals,

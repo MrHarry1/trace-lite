@@ -53,9 +53,14 @@ def times(ratio: float) -> str:
 
 
 def percent(share: float) -> str:
-    """Доля в процентах: целые, а мелкие доли с одним знаком."""
+    """Доля в процентах: целые, а мелкие доли с одним знаком. Ровно 100% пишем, только если это всё."""
     value = share * 100
-    shown = f"{value:.0f}" if value >= 10 or abs(value - round(value)) < 0.05 else f"{value:.1f}"
+    if 99.5 <= value < 100:
+        shown = f"{min(value, 99.9):.1f}"
+    elif value >= 10 or abs(value - round(value)) < 0.05:
+        shown = f"{value:.0f}"
+    else:
+        shown = f"{value:.1f}"
     return shown.replace(".", ",") + "%"
 
 

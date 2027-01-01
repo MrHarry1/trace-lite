@@ -27,6 +27,20 @@ def test_operation_from_two_cases_is_checked_once(demo):
 
 
 @pytest.mark.parametrize("order", ORDERS)
+def test_overlapping_cases_share_time_and_money(book, order):
+    """150 000 пришли и ушли тремя переводами ниже порога: два дела, но четыре операции и одни и те же деньги."""
+    book.pay(NOON, "P01", "HUB", 150_000)
+    for k in range(3):
+        book.pay(NOON + timedelta(minutes=10 + 10 * k), "HUB", f"A{k}", 49_900)
+    plan = build_plan(book.analyze(), DAY, CHECK, order)
+    assert {step.task.name for step in plan.steps} == {"Цепочка посредников", "Серия ниже порога"}
+    assert plan.needed == 4 * CHECK
+    assert plan.amount == 150_000
+    assert plan.share == 1
+    assert [step.amount for step in plan.steps] == sorted(step.amount for step in plan.steps)
+
+
+@pytest.mark.parametrize("order", ORDERS)
 @pytest.mark.parametrize("hours", [0, 1, 5, 8, 40])
 def test_plan_fits_the_time_and_loses_no_case(demo, order, hours):
     plan = build_plan(demo, timedelta(hours=hours), CHECK, order)

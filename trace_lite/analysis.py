@@ -85,7 +85,7 @@ def _single_amount(item: Transfer, features: Features, config: Config) -> Scheme
     return Scheme(
         kind=AMOUNT,
         transfers=(item,),
-        amount=item.amount,
+        sources=(item,),
         story=f"{item.sender} → {item.receiver}: {amount}, {versus}. "
               "Схемы вокруг не видно, стоит уточнить цель перевода.",
         roles={item.sender: roles.UNUSUAL_SENDER, item.receiver: roles.UNUSUAL_RECEIVER},

@@ -3,13 +3,18 @@
 Оценки план не меняет. Он отвечает на другой вопрос: с чего начать, если времени меньше,
 чем работы. Время считается по операциям, а не по делам: дело из двенадцати переводов
 не должно выглядеть таким же быстрым, как дело из одного.
+
+Дела могут пересекаться: серия ниже порога бывает частью цепочки. Общую операцию аналитик
+проверит один раз, и общие деньги в сумму плана тоже входят один раз.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
+
+import networkx as nx
 
 from trace_lite.analysis import Analysis
 from trace_lite.config import LEVEL_HIGH
@@ -31,6 +36,7 @@ class Task:
     amount: float
     score: int
     transfers: tuple[Transfer, ...]
+    sources: tuple[Transfer, ...]  # операции, которыми деньги вошли в дело
     scheme: Scheme | None = None
 
     @property
@@ -58,7 +64,7 @@ class Step:
     task: Task
     operations: int  # операция из двух дел проверяется один раз
     spent: timedelta  # времени с начала работы
-    amount: float  # сумма проверенных дел с начала работы
+    amount: float  # денег проверено с начала работы, общие деньги двух дел считаются один раз
 
 
 @dataclass(frozen=True)
@@ -114,23 +120,49 @@ def build_plan(
     order: str = BY_RISK, border: int = LEVEL_HIGH,
 ) -> Plan:
     """Расставляет дела с оценкой от border и считает, сколько времени уйдёт на каждое."""
-    steps, seen, amount = [], set(), 0.0
-    for task in sorted(_tasks(analysis, border), key=ORDERS[order], reverse=True):
+    tasks = sorted(_tasks(analysis, border), key=ORDERS[order], reverse=True)
+    steps: list[Step] = []
+    seen: set[str] = set()
+    amount = 0.0
+    for task, money in zip(tasks, _new_money(tasks), strict=True):
         fresh = {item.id for item in task.transfers} - seen
         seen |= fresh
-        amount += task.amount
+        amount += money
         steps.append(Step(task, len(fresh), len(seen) * per_operation, amount))
     return Plan(steps, available)
+
+
+def _new_money(tasks: Sequence[Task]) -> Iterator[float]:
+    """Сколько денег каждое дело добавляет к уже проверенным.
+
+    Дела с общими операциями двигают одни и те же деньги. Вместе они стоят столько, сколько
+    вошло в них снаружи, в каком бы порядке их ни проверяли.
+    """
+    links = nx.Graph()
+    for number, task in enumerate(tasks):
+        links.add_edges_from((number, item) for item in task.transfers)
+    left: dict[int, list[float]] = {}  # у связанных дел общий остаток
+    for together in nx.connected_components(links):
+        numbers = [number for number in together if isinstance(number, int)]
+        inside = {item for number in numbers for item in {*tasks[number].transfers} - {*tasks[number].sources}}
+        entered = {item for number in numbers for item in tasks[number].sources} - inside
+        left |= dict.fromkeys(numbers, [sum(item.amount for item in entered)])
+    for number, task in enumerate(tasks):
+        money = min(task.amount, left[number][0])
+        left[number][0] -= money
+        yield money
 
 
 def _tasks(analysis: Analysis, border: int) -> list[Task]:
     inside = {item for scheme in analysis.schemes for item in scheme.transfer_ids}
     cases = [
-        Task(scheme.name, scheme.story, scheme.amount, analysis.riskiest(scheme).score, scheme.transfers, scheme)
+        Task(scheme.name, scheme.story, scheme.amount, analysis.riskiest(scheme).score, scheme.transfers,
+             scheme.sources, scheme)
         for scheme in analysis.schemes
     ]
     singles = [
-        Task(SINGLE, f"{item.sender} → {item.receiver}: {'; '.join(found.reasons)}", item.amount, found.score, (item,))
+        Task(SINGLE, f"{item.sender} → {item.receiver}: {'; '.join(found.reasons)}", item.amount, found.score,
+             (item,), (item,))
         for item in analysis.ledger.transfers
         if item.id not in inside and (found := analysis.transfers[item.id]).score >= border
     ]

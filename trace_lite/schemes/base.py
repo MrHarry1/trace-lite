@@ -19,7 +19,7 @@ class Scheme:
 
     kind: str
     transfers: tuple[Transfer, ...]  # по времени
-    amount: float  # сколько денег вошло в схему
+    sources: tuple[Transfer, ...]  # операции, которыми деньги вошли в схему
     story: str
     roles: dict[str, str]  # счёт и его роль
     transfer_signals: dict[str, Signal] = field(repr=False)
@@ -32,6 +32,11 @@ class Scheme:
     @property
     def name(self) -> str:
         return NAMES[self.kind]
+
+    @property
+    def amount(self) -> float:
+        """Сколько денег вошло в схему. Дальше те же деньги ходят внутри, второй раз их не считаем."""
+        return sum(item.amount for item in self.sources)
 
     @property
     def started(self) -> datetime:

@@ -91,7 +91,7 @@ def _describe(
     return Scheme(
         kind=TWO_CITIES,
         transfers=(earlier, later),
-        amount=odd.amount,
+        sources=(odd,),
         story=f"Со счёта {odd.sender} за {pause} заплатили в двух городах: {earlier.city} и {later.city}, "
               f"{road}. Картой мог воспользоваться посторонний.",
         roles={odd.sender: roles.TRAVELER},

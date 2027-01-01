@@ -2,6 +2,9 @@
 
 Зачем так делают: создать видимость оборота, запутать след или «отмыть» происхождение денег.
 Простые правила такие операции пропускают: счета старые, время дневное, паузы дольше часа.
+
+Срок отсчитывается от шага к шагу: следующий перевод должен уйти не позже чем через сутки.
+Весь круг из шести счетов поэтому может занять до пяти суток.
 """
 
 from __future__ import annotations
@@ -60,18 +63,19 @@ def _close_ring(start: Transfer, ledger: Ledger, config: Config) -> list[Transfe
 def _describe(ring: list[Transfer], config: Config) -> Scheme:
     first, last = ring[0], ring[-1]
     span = text.duration(last.time - first.time)
-    kept = text.percent(last.amount / first.amount)
+    sent = text.money(first.amount)
+    returned = f"{text.money(last.amount)} ({text.percent(last.amount / first.amount)})"
     accounts = [item.sender for item in ring]
     circle = text.plural(len(accounts), "счёта", "счетов", "счетов")
     route = " → ".join([*accounts, first.sender])
-    transfer_reason = f"Деньги вернулись отправителю: круг из {circle} за {span}, дошло {kept} суммы"
-    account_reason = f"Участвует в круге из {circle}: {text.money(first.amount)} вернулись на {first.sender} за {span}"
+    transfer_reason = f"Деньги вернулись отправителю: круг из {circle} за {span}, из {sent} вернулось {returned}"
+    account_reason = (f"Участвует в круге из {circle}: со счёта {first.sender} ушло {sent}, "
+                      f"за {span} вернулось {returned}")
     return Scheme(
         kind=RING,
         transfers=tuple(ring),
-        amount=first.amount,
-        story=f"{text.money(first.amount)} вышли со счёта {first.sender} и через {span} вернулись: "
-              f"{route}. Вернулось {text.money(last.amount)} ({kept}).",
+        sources=(first,),
+        story=f"Со счёта {first.sender} ушло {sent}, через {span} на него вернулось {returned}: {route}.",
         roles=dict.fromkeys(accounts, roles.RING_MEMBER),
         transfer_signals={item.id: Signal(RING, config.weights.ring, transfer_reason) for item in ring},
         account_signals={

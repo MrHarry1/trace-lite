@@ -88,7 +88,7 @@ def _describe(flow: _Flow, config: Config) -> Scheme:
     return Scheme(
         kind=kind,
         transfers=flow.transfers,
-        amount=flow.entered,
+        sources=tuple(flow.first),
         story=_story(flow),
         roles={account: role for account, (role, _) in account_facts.items()},
         transfer_signals={
@@ -133,8 +133,10 @@ def _transfer_reason(flow: _Flow, item: Transfer, step: int) -> str:
     gained = sum(other.amount for other in before)
     pause = text.after(item.time - max(other.time for other in before))
     share = text.percent(min(1.0, item.amount / gained))
+    parts = max(len(flow.after[other.id]) for other in before)
+    part = f", это одна из {text.plural(parts, 'части', 'частей', 'частей')}" if parts > 1 else ""
     return (f"Звено {step} из {len(flow.transfers)} в цепочке: счёт получил {text.money(gained)} "
-            f"и {pause} отправил дальше {share}")
+            f"и {pause} отправил дальше {share}{part}")
 
 
 def _account_facts(flow: _Flow) -> dict[str, tuple[str, str]]:

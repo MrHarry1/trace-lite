@@ -61,7 +61,7 @@ def _describe(series: list[Transfer], limit: int, config: Config) -> Scheme:
     return Scheme(
         kind=STRUCTURING,
         transfers=tuple(series),
-        amount=total,
+        sources=tuple(series),
         story=f"{fact}: {', '.join(senders)} → {', '.join(receivers)}. "
               f"Вместе {text.money(total)}, но каждый чуть ниже {text.money(limit)}.",
         roles=dict.fromkeys(senders, roles.SPLITTER) | dict.fromkeys(receivers, roles.SERIES_RECEIVER),

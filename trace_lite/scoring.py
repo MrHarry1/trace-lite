@@ -44,6 +44,17 @@ class Assessment:
         """Поведение почти обычное, поэтому город и возраст счёта не поднимают оценку до высокой."""
         return any(signal.is_supporting for signal in self.signals) and not _is_behaviour_enough(self.signals)
 
+    def explanation(self) -> list[tuple[str, str, str]]:
+        """От одной до трёх строк для аналитика: баллы, причина, название признака."""
+        if not self.signals:
+            return [("0", self.reasons[0], "")]
+        lines = []
+        for row, reason in zip(_rows(self.contributions()), self.reasons, strict=True):
+            points = sum(part for _, part in row)
+            names = ", ".join(signal.name for signal, _ in row)
+            lines.append((f"+{points}" if points else "< 1", reason, names.capitalize()))
+        return lines
+
     def contributions(self) -> list[tuple[Signal, int]]:
         """Вклад каждого признака в баллах. Сумма вкладов равна скору."""
         parts, left, shown = [], 1.0, 0
@@ -79,5 +90,11 @@ def _is_behaviour_enough(signals: Iterable[Signal]) -> bool:
 
 def assess(signals: Sequence[Signal], calm_reason: str) -> Assessment:
     """Оценка по готовым признакам. Причины идут в том же порядке, что и признаки."""
-    reasons = tuple(signal.text for signal in signals[:MAX_REASONS]) or (calm_reason,)
-    return Assessment(combine(signals), tuple(signals), reasons)
+    reasons = tuple(". ".join(signal.text for signal in row) for row in _rows(signals))
+    return Assessment(combine(signals), tuple(signals), reasons or (calm_reason,))
+
+
+def _rows(found: Sequence) -> list[Sequence]:
+    """Раскладывает признаки по строкам. Строк не больше трёх: если признаков больше, мелкие собраны в последней."""
+    alone = len(found) if len(found) <= MAX_REASONS else MAX_REASONS - 1
+    return [*([item] for item in found[:alone]), *([found[alone:]] if found[alone:] else [])]

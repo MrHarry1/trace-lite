@@ -116,9 +116,9 @@ def _paragraph(content: str) -> Paragraph:
 
 
 def _reasons(found: Assessment) -> list[Flowable]:
-    rows = [[f"+{points}", _paragraph(escape(signal.text))] for signal, points in found.contributions()]
-    if not rows:
+    if not found.signals:
         return [_paragraph(escape(found.reasons[0]))]
+    rows = [[points, _paragraph(escape(reason))] for points, reason, _ in found.explanation()]
     table = Table(rows, colWidths=[34, WIDTH - 34])
     table.setStyle(TableStyle([
         ("FONT", (0, 0), (0, -1), BOLD, 10), ("TEXTCOLOR", (0, 0), (0, -1), INK),

@@ -75,9 +75,14 @@ def reset() -> None:
     st.session_state.update({f"shift_{name}": value for name, value in USUAL.items()})
 
 
+def has_numbers(file: state.Opened) -> bool:
+    """Есть ли под ползунками числа. В большом файле считать их долго, поэтому там их нет."""
+    return len(file.analysis.transfers) <= SMALL_FILE
+
+
 def numbers(file: state.Opened, places: dict[str, DeltaGenerator]) -> None:
-    """Считает числа под всеми ползунками. В большом файле это долго, поэтому там их нет."""
-    if len(file.analysis.transfers) <= SMALL_FILE:
+    """Считает числа под всеми ползунками."""
+    if has_numbers(file):
         for name, knob in KNOBS.items():
             places[name].html(counts(knob, [glance(file.content, name, value, state.rules_version())
                                             for value in knob.values]))
@@ -164,10 +169,11 @@ def show() -> None:
     above = st.container()
     left, right = st.columns([2, 3], gap="large")
     with left:
+        if has_numbers(file):
+            style.note("Числа под ползунком: сколько операций будет в списке, если сдвинуть только этот порог. "
+                       "Цветом выделено, где меняются операции или дела.")
         with st.container(key="knobs"):
             values, places = controls()
-        style.note("Число под ползунком показывает, сколько операций будет в списке, если сдвинуть только этот порог. "
-                   "Цветом выделены положения, где список или дела меняются.")
     is_counted = st.session_state.get("shift_counted") == state.fingerprint(file)
     if is_counted:
         numbers(file, places)

@@ -58,6 +58,14 @@ def test_every_score_has_one_to_three_reasons():
     assert len(assess([signal(0.1)] * 5, "").reasons) == 3
 
 
+def test_fourth_reason_joins_the_third_line_and_nothing_is_lost():
+    found = assess([signal(0.8), signal(0.5), signal(0.1), signal(0.15)], "")
+    lines = found.explanation()
+    assert [reason for _, reason, _ in lines] == list(found.reasons) == ["вес 0.8", "вес 0.5", "вес 0.1. вес 0.15"]
+    assert sum(int(points) for points, _, _ in lines) == found.score == 92
+    assert assess([], "всё спокойно").explanation() == [("0", "всё спокойно", "")]
+
+
 @pytest.mark.parametrize("seed", range(5))
 def test_city_channel_and_age_never_give_high_risk_alone(book, seed):
     """В спокойном файле город, канал и возраст счёта случайные: высокого риска быть не должно."""

@@ -185,14 +185,9 @@ def score(assessment: Assessment, *, small: bool = False) -> str:
 
 def reasons(assessment: Assessment) -> str:
     """Причины оценки. Слева баллы: вместе они дают скор."""
-    rows = [
-        f"<li><b>{f'+{points}' if points else '&lt; 1'}</b>"
-        f"<span>{escape(signal.text)}<small>{escape(signal.name)}</small></span></li>"
-        for signal, points in assessment.contributions()
-    ]
-    if not rows:
-        rows = [f"<li><b>0</b><span>{escape(reason)}</span></li>" for reason in assessment.reasons]
-    return f'<ul class="t-reasons">{"".join(rows)}</ul>'
+    rows = "".join(f"<li><b>{escape(points)}</b><span>{escape(reason)}<small>{escape(name)}</small></span></li>"
+                   for points, reason, name in assessment.explanation())
+    return f'<ul class="t-reasons">{rows}</ul>'
 
 
 def levels_bar(counts: dict[str, int]) -> str:

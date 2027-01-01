@@ -50,7 +50,8 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-facts dt {{ color: {MUTED}; font-size: 0.875rem; }}
 .t-facts dd {{ margin: 0; font-size: 1.5rem; font-weight: 620; line-height: 1.3; }}
 
-.t-level {{ display: inline-flex; align-items: baseline; gap: 0.4rem; white-space: nowrap; font-weight: 600; }}
+.t-level {{ display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.4rem; white-space: nowrap;
+  font-weight: 600; }}
 .t-level b {{ font-size: 2.5rem; line-height: 1; font-weight: 680; font-variant-numeric: tabular-nums; }}
 .t-level.small b {{ font-size: 1.75rem; }}
 

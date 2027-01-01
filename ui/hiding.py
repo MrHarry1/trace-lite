@@ -185,7 +185,7 @@ def show() -> None:
     outcome, seconds = hide(plot.kind, values, seed, state.rules_version())
     with right:
         answer(plot, values, outcome)
-        draw_case(outcome.analysis, outcome.picture, can_open=False, is_narrow=True)
+        draw_case(outcome.analysis, outcome.picture, can_open=False)
         with st.container(horizontal=True):
             if st.button("Спрятать на других счетах", icon=":material/shuffle:"):
                 st.session_state["trial_seed"] += 1

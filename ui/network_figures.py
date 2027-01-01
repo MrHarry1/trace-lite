@@ -19,7 +19,7 @@ from trace_lite.ledger import Transfer
 from trace_lite.network import View
 from trace_lite.schemes.base import Scheme
 from ui import captions
-from ui.captions import CENTRE, CROWDED, DENSE, LONG, NODE, columns, outside, wrap
+from ui.captions import CENTRE, CROWDED, DENSE, NODE, columns, outside, wrap
 from ui.style import ACCENT, FILL, INK, LINE, MUTED, PAPER
 
 FONT = "Golos Text, Segoe UI, sans-serif"
@@ -31,6 +31,7 @@ SAMPLES = 32  # на столько отрезков делим дугу
 FREE = 10  # у каждого конца стрелки столько отрезков без подсказки: там отвечает узел
 CLEAR = 36  # дуга обходит чужой счёт на столько пикселей, чтобы не задеть его подпись
 ARC = 43  # на столько пикселей разводим повторные переводы, чтобы между дугами поместилась подпись
+SPACIOUS = 3  # пока столбцов не больше, сумма и время у стрелки помещаются в одну строку
 BUNDLE = 3  # столько переводов между двумя счетами рисуем тесным пучком с общей подписью
 
 PASS_ON = "diamond"  # получил и отправил дальше
@@ -66,9 +67,9 @@ class Sketch:
     is_long: bool  # столбцов много, поэтому подписи стрелок занимают две строки
 
 
-def scheme_figure(view: View, scheme: Scheme, analysis: Analysis, *, is_narrow: bool = False) -> go.Figure:
+def scheme_figure(view: View, scheme: Scheme, analysis: Analysis) -> go.Figure:
     """Схема целиком и кнопка, которая повторяет движение денег по шагам."""
-    is_long = scheme.kind != RING and len(columns(view)) >= LONG - is_narrow
+    is_long = scheme.kind != RING and len(columns(view)) > SPACIOUS
     sketch = Sketch(view, scheme, analysis, _paths(view, scheme), is_long)
     figure = go.Figure(data=_scene(sketch, len(scheme.transfers), set(view.positions)))
     figure.frames = _movement(sketch)

@@ -175,11 +175,11 @@ def draw(figure: go.Figure, view: View, *, is_big: bool = False, fits_phone: boo
         st.rerun()
 
 
-def draw_case(analysis: Analysis, scheme: Scheme, *, can_open: bool = True, is_narrow: bool = False) -> None:
+def draw_case(analysis: Analysis, scheme: Scheme, *, can_open: bool = True) -> None:
     """Путь денег в одном деле. На телефоне цепочку рисуем сверху вниз, чтобы она поместилась на экран."""
-    view, is_phone = scheme_view(analysis, scheme), state.is_phone()
-    vertical = network_figures.turned(view, scheme) if is_phone else None
-    draw(network_figures.scheme_figure(vertical or view, scheme, analysis, is_narrow=is_narrow or is_phone), view,
+    view = scheme_view(analysis, scheme)
+    vertical = network_figures.turned(view, scheme) if state.is_phone() else None
+    draw(network_figures.scheme_figure(vertical or view, scheme, analysis), view,
          fits_phone=vertical is not None, can_open=can_open)
 
 

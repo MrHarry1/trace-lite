@@ -105,12 +105,12 @@ def labels(demo, kind, **values):
     return amounts.text, accounts.text
 
 
-def test_labels_of_a_long_chain_take_two_lines(demo):
-    """Иначе соседние суммы налезают друг на друга."""
-    short, _ = labels(demo, CHAIN, middle=2)
-    long, _ = labels(demo, CHAIN, middle=7)
-    assert len(short) == 3 and not any("<br>" in label for label in short)
-    assert len(long) == 8 and all("<br>" in label for label in long)
+def test_labels_take_two_lines_when_there_are_many_columns(demo):
+    """Иначе в узком окне соседние суммы налезают друг на друга."""
+    short, _ = labels(demo, CHAIN, middle=1)
+    long, _ = labels(demo, CHAIN, middle=2)
+    assert len(short) == 2 and not any("<br>" in label for label in short)
+    assert len(long) == 3 and all("<br>" in label for label in long)
 
 
 def test_crowded_arrows_carry_no_amounts(demo):

@@ -1,6 +1,7 @@
 """Качество на своих размеченных данных не должно упасть незаметно."""
 
 import pandas as pd
+import pytest
 
 from trace_lite.quality import generate, measure
 
@@ -31,3 +32,14 @@ def test_labels_point_to_real_operations():
     assert month.suspicious.keys() <= known
     assert month.tricky.keys() <= known
     assert not month.suspicious.keys() & month.tricky.keys()
+
+
+def test_rare_fraud_makes_alarms_less_certain():
+    """Система ошибается так же редко, но честных людей больше, поэтому доля верных тревог падает."""
+    result = measure(MONTHS)
+    same, rare, very_rare = (result.if_fraud_is(share) for share in (
+        result.suspicious / result.operations, 0.01, 0.001))
+    assert same[0] == pytest.approx(result.precision)
+    assert same[1] == pytest.approx(1000 * (result.found + result.wrong) / result.operations)
+    assert same[0] > rare[0] > very_rare[0]
+    assert same[1] > rare[1] > very_rare[1]

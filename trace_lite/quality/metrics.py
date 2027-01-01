@@ -14,7 +14,7 @@ import pandas as pd
 
 from trace_lite.analysis import analyze
 from trace_lite.codes import NAMES
-from trace_lite.config import LEVEL_HIGH
+from trace_lite.config import DEFAULT, LEVEL_HIGH, Config
 from trace_lite.quality.synthetic import Labelled, generate
 
 TEST_MONTHS = range(101, 121)
@@ -53,10 +53,23 @@ class Quality:
         """Доля подозрительных операций, которые система нашла."""
         return self.found / self.suspicious
 
+    @property
+    def false_rate(self) -> float:
+        """Доля честных операций, которые система подозревала зря."""
+        return self.wrong / (self.operations - self.suspicious)
 
-def trace_lite_alarms(month: Labelled) -> set[str]:
+    def if_fraud_is(self, share: float) -> tuple[float, float]:
+        """Доля верных тревог и число тревог на 1000 операций, если подозрительных в файле share.
+
+        Схемы и честных людей система узнаёт так же, как раньше, меняется только то, сколько их.
+        """
+        right, wrong = share * self.recall, (1 - share) * self.false_rate
+        return right / (right + wrong), 1000 * (right + wrong)
+
+
+def trace_lite_alarms(month: Labelled, config: Config = DEFAULT) -> set[str]:
     """Операции с высоким риском по нашей системе."""
-    analysis = analyze(month.transactions)
+    analysis = analyze(month.transactions, config)
     return {item for item, found in analysis.transfers.items() if found.score >= LEVEL_HIGH}
 
 

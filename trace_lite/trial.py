@@ -7,20 +7,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from itertools import pairwise
-from math import ceil, inf
+from math import ceil
 from random import Random
 
 import pandas as pd
 
-from trace_lite import roles, text
+from trace_lite import roles
 from trace_lite.analysis import Analysis, analyze
 from trace_lite.cities import CITIES, distance_km
 from trace_lite.codes import AMOUNT, CHAIN, FAN_IN, RING, SPLIT_MERGE, TWO_CITIES
 from trace_lite.config import DEFAULT, HIGH
+from trace_lite.knobs import Knob, Values
 from trace_lite.ledger import Transfer
 from trace_lite.loading import COLUMNS
 from trace_lite.schemes.base import Scheme
@@ -33,36 +34,6 @@ AMOUNTS = (20_000, 30_000, 40_000, 60_000, 80_000, 100_000, 150_000, 200_000, 30
 MINUTES = (5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90, 120)
 HOURS = (1, 2, 3, 6, 9, 12, 18, 24, 30, 36, 48)
 PERCENTS = (0, 1, 2, 3, 5, 10, 15, 20, 25, 30, 40)
-
-Values = Mapping[str, int]
-
-
-@dataclass(frozen=True)
-class Knob:
-    """Параметр схемы. Пока он внутри границ, система обещает схему найти."""
-
-    name: str
-    unit: str
-    values: Sequence[int]
-    start: int
-    low: float = -inf
-    high: float = inf
-
-    def fits(self, value: int) -> bool:
-        """Не вышел ли параметр за границы системы."""
-        return self.low <= value <= self.high
-
-    def show(self, value: float) -> str:
-        """Значение с единицей: «60 мин», «25%»."""
-        gap = "" if self.unit in ("", "%") else text.NBSP
-        return f"{text.number(value)}{gap}{self.unit}"
-
-    @property
-    def border(self) -> str:
-        """Что система ищет, словами. Если подходит любое значение, пусто."""
-        if self.low > -inf:
-            return f"от {self.show(self.low)}"
-        return f"до {self.show(self.high)}" if self.high < inf else ""
 
 
 @dataclass(frozen=True)

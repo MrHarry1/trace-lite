@@ -12,10 +12,14 @@ import streamlit as st
 
 from trace_lite import Analysis, CsvError, analyze, load_transactions
 from trace_lite.loading import Loaded
+from trace_lite.marks import Mark, MarkBook, MarksError
 from trace_lite.network import Group, View, network_view, risk_groups
 from trace_lite.quality import Quality, Selection, compare_selections, measure
 
-DEMO = Path(__file__).resolve().parent.parent / "data" / "transactions.csv"
+ROOT = Path(__file__).resolve().parent.parent
+DEMO = ROOT / "data" / "transactions.csv"
+MARKS = ROOT / "marks"  # только на этом компьютере, в репозиторий не попадает
+MARKED = "Отмеченные"  # раздел со списком отметок на странице «Риски»
 
 
 @dataclass(frozen=True)
@@ -32,16 +36,6 @@ class Opened:
         return _network(self.content)
 
 
-@dataclass(frozen=True)
-class Mark:
-    """Отметка «проверить», которую поставил аналитик."""
-
-    kind: str  # дело, счёт или операция
-    score: int
-    reason: str
-    time: datetime
-
-
 @st.cache_resource(max_entries=4, show_spinner="Проверяю файл и ищу связи между операциями")
 def _process(content: bytes) -> tuple[Loaded, Analysis]:
     loaded = load_transactions(content)
@@ -52,6 +46,12 @@ def _process(content: bytes) -> tuple[Loaded, Analysis]:
 def _network(content: bytes) -> tuple[list[Group], View]:
     _, analysis = _process(content)
     return risk_groups(analysis), network_view(analysis)
+
+
+@st.cache_resource(max_entries=4, show_spinner=False)
+def _mark_book(content: bytes, folder: Path) -> MarkBook:
+    loaded, _ = _process(content)
+    return MarkBook(folder, loaded.transactions)
 
 
 @st.cache_resource(show_spinner="Проверяю систему на 20 выдуманных месяцах, это займёт несколько секунд")
@@ -73,14 +73,18 @@ def is_phone() -> bool:
 
 def open_file(name: str, content: bytes) -> None:
     """Запоминает файл. Если он не читается, запоминает причину."""
-    for key in ("file", "error", "case", "account", "group", "marks", "drafts", "cases_shown"):
+    for key in ("file", "error", "case", "account", "group", "marks", "marks_error", "drafts", "shown"):
         st.session_state.pop(key, None)
     try:
         _process(content)
     except CsvError as error:
         st.session_state["error"] = f"{name}: {error}"
-    else:
-        st.session_state["file"] = (name, content)
+        return
+    st.session_state["file"] = (name, content)
+    try:
+        st.session_state["marks"] = _mark_book(content, MARKS).load()
+    except MarksError as error:
+        st.session_state["marks_error"] = str(error)
 
 
 def open_demo() -> None:
@@ -127,10 +131,23 @@ def marks() -> dict[str, Mark]:
     return st.session_state.setdefault("marks", {})
 
 
+def marks_error() -> str | None:
+    """Почему отметки не прочитались или не сохранились."""
+    return st.session_state.get("marks_error")
+
+
 def toggle_mark(item: str, kind: str, score: int, reason: str) -> None:
-    """Ставит отметку или снимает её."""
-    if marks().pop(item, None) is None:
-        marks()[item] = Mark(kind, score, reason, datetime.now().replace(microsecond=0))
+    """Ставит отметку или снимает её и сразу сохраняет список на диск."""
+    mark = None if item in marks() else Mark(kind, score, reason, datetime.now().replace(microsecond=0))
+    _, content = st.session_state["file"]
+    try:
+        st.session_state["marks"] = _mark_book(content, MARKS).change(item, mark)
+        st.session_state.pop("marks_error", None)
+    except MarksError as error:  # на диск не вышло, но на экране всё должно работать
+        st.session_state["marks_error"] = str(error)
+        marks().pop(item, None)
+        if mark:
+            marks()[item] = mark
 
 
 def marks_table() -> pd.DataFrame:
@@ -139,6 +156,11 @@ def marks_table() -> pd.DataFrame:
         [(item, mark.kind, mark.score, mark.reason, mark.time) for item, mark in marks().items()],
         columns=["номер", "что", "оценка", "почему", "отмечено"],
     )
+
+
+def show_marks() -> None:
+    """Выбирает список отметок, который откроет страница «Риски»."""
+    st.session_state["risk_section"] = MARKED
 
 
 def show_case(case_id: str) -> None:

@@ -1,17 +1,25 @@
 """Интерфейс: страницы открываются, битый файл не роняет приложение, а оценки те же, что в results.csv."""
 
+import csv
 import re
 from datetime import datetime, timedelta
 
 import pandas as pd
 import pytest
-from conftest import DEMO, ROOT, Book
+from conftest import DEMO, NOON, ROOT, Book
 from streamlit.testing.v1 import AppTest
 
 PAGES = {
     "Риски": "ui/pages/risks.py", "Граф": "ui/pages/graph.py",
     "План": "ui/pages/plan.py", "Метод": "ui/pages/method.py",
 }
+
+
+@pytest.fixture(autouse=True)
+def marks_folder(tmp_path, monkeypatch):
+    """Отметки тестов не попадают в настоящую папку."""
+    monkeypatch.setattr("ui.state.MARKS", tmp_path / "marks")
+    return tmp_path / "marks"
 
 
 def start() -> AppTest:
@@ -37,6 +45,18 @@ def title(app: AppTest) -> str:
     return app.title[0].value.replace("\u00a0", " ")
 
 
+def as_file(book: Book) -> bytes:
+    return pd.DataFrame(book.rows).to_csv(index=False).encode()
+
+
+def section(app: AppTest, name: str) -> AppTest:
+    """Раздел страницы «Риски»."""
+    app.switch_page(PAGES["Риски"]).run()
+    app.segmented_control[0].set_value(name).run()
+    assert not app.exception
+    return app
+
+
 @pytest.fixture
 def opened() -> AppTest:
     """Приложение с открытым демо-файлом."""
@@ -44,6 +64,13 @@ def opened() -> AppTest:
     app.button(key="first_demo").click().run()
     assert not app.exception
     return app
+
+
+def test_example_on_the_first_screen_is_a_real_row():
+    with DEMO.open(encoding="utf-8", newline="") as file:
+        row = next(row for row in csv.DictReader(file) if row["transaction_id"] == "T000433")
+    shown = start().table[0].value["Пример"]
+    assert shown.to_dict() == row
 
 
 def test_demo_file_shows_the_main_numbers(opened):
@@ -84,12 +111,43 @@ def test_pages_ask_for_a_file_first():
         assert app.title[0].value == "Сначала откройте файл"
 
 
-@pytest.mark.parametrize("section", ["Дела", "Операции", "Счета", "Отмеченные"])
-def test_risk_sections_open(opened, section):
-    opened.switch_page(PAGES["Риски"]).run()
-    opened.segmented_control[0].set_value(section).run()
-    assert not opened.exception
-    assert "Проверить стоит 102 операции из 1 000" in words(opened)
+@pytest.mark.parametrize("name", ["Дела", "Уточнить", "Операции", "Счета", "Отмеченные"])
+def test_risk_sections_open(opened, name):
+    assert "Проверить стоит 102 операции из 1 000" in words(section(opened, name))
+
+
+def test_every_case_is_in_one_of_two_lists(opened, demo):
+    """Дела с высоким риском стоят в очереди, остальные собраны отдельно и тоже на виду."""
+    shown = words(section(opened, "Дела"))
+    assert "Они складываются в 27 дел" in shown
+    assert f"Ещё {len(demo.schemes) - 27} дел с оценкой ниже 70: раздел «Уточнить»" in shown
+    assert "Почему не высокий риск" not in shown
+    shown = words(section(opened, "Уточнить"))
+    assert shown.count("Почему не высокий риск") == shown.count("Что проверить") == len(demo.schemes) - 27
+
+
+def test_two_cities_with_a_usual_amount_are_easy_to_see():
+    """Оценка остаётся средней, но дело видно сразу, вместе с причиной и следующим шагом."""
+    book = Book()
+    book.pay(NOON, "P01", "SHOP1", 10_000, channel="card")
+    far = book.pay(NOON + timedelta(minutes=30), "P01", "SHOP2", 10_000, channel="card", city="Алматы")
+    assert 40 <= book.analyze().transfers[far].score < 70
+    app = upload(start(), "обычные суммы.csv", as_file(book))
+    assert "раздел «Уточнить»" in words(section(app, "Дела"))
+    shown = words(section(app, "Уточнить"))
+    for part in ("Два города", "город не может быть единственной причиной", "Уточнить у владельца"):
+        assert part in shown
+
+
+def test_operation_opens_every_case_it_belongs_to():
+    """Перевод посредника входит и в цепочку, и в серию ниже порога: показываем оба дела."""
+    book = Book()
+    book.pay(NOON, "P01", "HUB", 150_000)
+    for k in range(3):
+        book.pay(NOON + timedelta(minutes=10 + 10 * k), "HUB", f"A{k}", 49_900)
+    app = section(upload(start(), "два дела.csv", as_file(book)), "Операции")
+    buttons = [button.label for button in app.button if button.label.startswith("Открыть дело")]
+    assert buttons == ["Открыть дело «Цепочка посредников»", "Открыть дело «Серия ниже порога»"]
 
 
 def test_scores_in_the_table_equal_results_csv(opened):
@@ -126,9 +184,35 @@ def test_from_risk_list_to_the_case_and_its_mark(opened):
     opened.selectbox[0].select("ring-T000367").run()
     opened.button(key="mark_ring-T000367").click().run()
     assert opened.button(key="mark_ring-T000367").label == "Снять отметку"
-    opened.switch_page(PAGES["Риски"]).run()
-    opened.segmented_control[0].set_value("Отмеченные").run()
-    assert opened.dataframe[0].value["номер"].tolist() == ["ring-T000367"]
+    assert section(opened, "Отмеченные").dataframe[0].value["номер"].tolist() == ["ring-T000367"]
+
+
+def test_marks_are_there_after_a_restart(opened):
+    """Отметили дело, операцию и счёт, закрыли программу, открыли тот же файл под другим именем."""
+    for name, mark in (("Дела", "mark_chain-T000433"), ("Операции", None), ("Счета", None)):
+        section(opened, name)
+        button = opened.button(key=mark) if mark else next(
+            button for button in opened.button if button.label == "Отметить для проверки")
+        button.click().run()
+    marked = section(opened, "Отмеченные").dataframe[0].value["номер"].tolist()
+    assert len(marked) == 3
+
+    again = upload(start(), "копия.csv", DEMO.read_bytes())
+    next(button for button in again.button if button.label == "Продолжить с отметок: 3").click().run()
+    assert again.dataframe[0].value["номер"].tolist() == marked
+    again.button(key="mark_chain-T000433").click().run()
+    assert again.dataframe[0].value["номер"].tolist() == marked[1:]
+
+
+def test_damaged_marks_do_not_stop_the_work(opened, marks_folder):
+    section(opened, "Дела").button(key="mark_chain-T000433").click().run()
+    saved, = marks_folder.iterdir()
+    saved.write_text("{", encoding="utf-8")
+    again = upload(start(), "transactions.csv", DEMO.read_bytes())
+    assert "Файл с отметками испорчен" in again.warning[0].value
+    section(again, "Дела").button(key="mark_ring-T000367").click().run()
+    assert section(again, "Отмеченные").dataframe[0].value["номер"].tolist() == ["ring-T000367"]
+    assert saved.read_text(encoding="utf-8") == "{"
 
 
 def test_plan_changes_with_its_settings(opened):
@@ -193,13 +277,12 @@ def test_calm_and_tiny_files_open_everywhere():
             app.segmented_control[0].set_value(mode).run()
             assert not app.exception
         app.switch_page(PAGES["Риски"]).run()
-        for section in ("Дела", "Операции", "Счета"):
-            app.segmented_control[0].set_value(section).run()
-            assert not app.exception
+        for name in ("Дела", "Уточнить", "Операции", "Счета", "Отмеченные"):
+            section(app, name)
 
 
 def test_calm_file_says_there_is_nothing_urgent():
-    app = upload(start(), "спокойный.csv", pd.DataFrame(Book().rows).to_csv(index=False).encode())
+    app = upload(start(), "спокойный.csv", as_file(Book()))
     app.switch_page(PAGES["Риски"]).run()
     assert app.title[0].value == "Операций с высоким риском нет"
 

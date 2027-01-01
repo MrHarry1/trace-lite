@@ -75,6 +75,7 @@ h1, h2, h3 {{ letter-spacing: -0.01em; text-wrap: balance; }}
 .t-case > b small {{ display: block; font-size: 0.8125rem; font-weight: 500; margin-top: 0.25rem; }}
 .t-case h3 {{ font-size: 1.0625rem; font-weight: 620; margin: 0 0 0.2rem; padding: 0; }}
 .t-case p {{ margin: 0; line-height: 1.45; font-size: 0.9375rem; max-width: 78ch; }}
+.t-case p + p {{ margin-top: 0.35rem; }}
 .t-case dl {{ margin: 0; text-align: right; font-variant-numeric: tabular-nums; }}
 .t-case dt {{ font-weight: 620; font-size: 1.0625rem; white-space: nowrap; }}
 .t-case dd {{ margin: 0; color: {MUTED}; font-size: 0.875rem; white-space: nowrap; }}

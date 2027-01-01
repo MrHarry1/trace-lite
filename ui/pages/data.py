@@ -1,5 +1,7 @@
 """Страница «Данные»: загрузка файла, его проверка и общие показатели."""
 
+import csv
+
 import pandas as pd
 import streamlit as st
 
@@ -8,11 +10,14 @@ from trace_lite.config import HIGH
 from trace_lite.loading import COLUMNS
 from ui import charts, state, style
 
-EXAMPLES = {
-    "transaction_id": "T000433", "timestamp": "2026-11-15 14:12:32", "sender_account": "ACC0214",
-    "receiver_account": "ACC0127", "amount": "752000", "channel": "mobile", "city": "Актобе",
-    "sender_account_age_days": "388",
-}
+EXAMPLE = "T000433"  # с этой операции начинается дело, которое стоит в демо-файле первым
+
+
+@st.cache_data
+def example() -> dict[str, str]:
+    """Строка демо-файла как есть: пример в таблице не может разойтись с данными."""
+    with state.DEMO.open(encoding="utf-8", newline="") as file:
+        return next(row for row in csv.DictReader(file) if row["transaction_id"] == EXAMPLE)
 
 
 def upload(place: str) -> None:
@@ -47,9 +52,10 @@ def welcome() -> None:
         st.subheader("Какие колонки нужны в файле")
         st.table(pd.DataFrame({
             "Колонка": COLUMNS.keys(), "Что в ней": COLUMNS.values(),
-            "Пример": [EXAMPLES[name] for name in COLUMNS],
+            "Пример": [example()[name] for name in COLUMNS],
         }).set_index("Колонка"))
-        style.note("Без любой из этих колонок файл не откроется, и вы увидите, какой не хватает.")
+        style.note(f"Пример: операция {EXAMPLE} из демо-файла. Без любой из этих колонок файл не откроется, "
+                   "и вы увидите, какой не хватает.")
 
 
 def overview(file: state.Opened) -> None:
@@ -75,6 +81,9 @@ def overview(file: state.Opened) -> None:
     st.space("small")
     with st.container(horizontal=True, vertical_alignment="center"):
         if st.button("Посмотреть риски", type="primary"):
+            st.switch_page("ui/pages/risks.py")
+        if state.marks() and st.button(f"Продолжить с отметок: {len(state.marks())}", icon=":material/bookmark:"):
+            state.show_marks()
             st.switch_page("ui/pages/risks.py")
         style.note(f"{text.plural(high, 'операция', 'операции', 'операций')} с оценкой 70 и выше.")
 

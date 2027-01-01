@@ -159,7 +159,7 @@ def test_next_step_of_a_ring_comes_within_a_day(book, pause, is_ring):
 def test_open_route_is_not_a_ring(book):
     items = ring(book, "P13")
     analysis = book.analyze()
-    assert not kinds(analysis)
+    assert kinds(analysis) <= {AMOUNT}
     assert max(scores(analysis, items)) < 70
 
 

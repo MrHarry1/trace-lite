@@ -27,7 +27,7 @@ from reportlab.platypus import (
 )
 
 from trace_lite import text
-from trace_lite.advice import ADVICE, Advice, account_advice
+from trace_lite.advice import ADVICE, Advice, account_advice, doubt
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.ledger import Transfer
@@ -58,7 +58,7 @@ def scheme_report(analysis: Analysis, scheme: Scheme) -> bytes:
     return _build(scheme.name, [
         _paragraph(scheme.story),
         _picture(scheme_view(analysis, scheme), analysis),
-        *_advice(ADVICE[scheme.kind]),
+        *_advice(ADVICE[scheme.kind], doubt(analysis, scheme)),
         _heading("Операции по порядку"),
         _transfers(analysis, scheme.transfers),
         _heading("Счета и их роли"),
@@ -140,10 +140,11 @@ def _reasons(found: Assessment) -> list[Flowable]:
     return [table]
 
 
-def _advice(advice: Advice | None) -> list[Flowable]:
+def _advice(advice: Advice | None, why_not_high: str = "") -> list[Flowable]:
     if advice is None:
         return []
     return [
+        *([_paragraph(f"<b>Почему не высокий риск.</b> {why_not_high}")] if why_not_high else []),
         _heading("Что проверить"), _paragraph(advice.check),
         _paragraph(f"<b>Возможное честное объяснение.</b> {advice.innocent}"),
     ]

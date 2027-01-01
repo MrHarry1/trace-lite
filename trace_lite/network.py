@@ -127,7 +127,7 @@ def risk_groups(analysis: Analysis) -> list[Group]:
             transfers=[item for item in risky if item.sender in inside and item.receiver in inside],
             schemes=[
                 scheme for scheme in analysis.schemes
-                if len(inside & scheme.roles.keys()) * 2 > len(scheme.roles)
+                if analysis.riskiest(scheme).level == HIGH and len(inside & scheme.roles.keys()) * 2 > len(scheme.roles)
             ],
         ))
     return groups

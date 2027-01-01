@@ -37,6 +37,11 @@ class Assessment:
     def level(self) -> str:
         return level_of(self.score)
 
+    @property
+    def is_limited(self) -> bool:
+        """Сработали только усиливающие признаки, поэтому оценка не может подняться до высокой."""
+        return bool(self.signals) and all(signal.is_supporting for signal in self.signals)
+
     def contributions(self) -> list[tuple[Signal, int]]:
         """Вклад каждого признака в баллах. Сумма вкладов равна скору."""
         parts, left, shown = [], 1.0, 0

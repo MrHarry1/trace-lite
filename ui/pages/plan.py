@@ -87,7 +87,7 @@ def scenarios(plans: dict[str, Plan], chosen: str) -> None:
 def kinds(steps: Sequence[Step]) -> str:
     """Виды дел и их число: необычная сумма 7, два города 4."""
     return ", ".join(f"{name.lower()}{text.NBSP}{count}"
-                     for name, count in Counter(step.task.name for step in steps).most_common())
+                     for name, count in Counter(step.task.case.name for step in steps).most_common())
 
 
 def queue(plan: Plan) -> None:
@@ -99,11 +99,11 @@ def queue(plan: Plan) -> None:
     table = pd.DataFrame({
         "Успеете": ["да" if fits else "нет" for fits in is_done],
         "Риск": [step.task.score for step in plan.steps],
-        "Дело": [step.task.name for step in plan.steps],
-        "Сумма, ₸": [step.task.amount for step in plan.steps],
+        "Дело": [step.task.case.name for step in plan.steps],
+        "Сумма, ₸": [step.task.case.amount for step in plan.steps],
         "Операций": [step.operations for step in plan.steps],
         "Закончите через": [text.work_time(step.spent) for step in plan.steps],
-        "Что случилось": [step.task.story for step in plan.steps],
+        "Что случилось": [step.task.case.story for step in plan.steps],
     })
     gray = table.columns.drop("Риск")
     picked = st.dataframe(
@@ -117,11 +117,7 @@ def queue(plan: Plan) -> None:
             "Что случилось": st.column_config.TextColumn(width="large"),
         })
     if picked.selection.cells:
-        task = plan.steps[picked.selection.cells[0][0]].task
-        if task.scheme:
-            state.show_case(task.scheme.id)
-        else:
-            state.show_account(task.transfers[0].sender)
+        state.show_case(plan.steps[picked.selection.cells[0][0]].task.case.id)
         st.switch_page("ui/pages/graph.py")
     st.download_button("Скачать план", table.to_csv(index=False).encode("utf-8-sig"), "trace-lite-plan.csv",
                        "text/csv", icon=":material/download:", on_click="ignore")
@@ -153,9 +149,9 @@ def borders(analysis: Analysis, per_operation: timedelta) -> None:
 
 def border_change(plan: Plan, usual: Plan) -> str:
     """Чем список дел с другой границей отличается от обычного."""
-    now, before = ({step.task.id for step in one.steps} for one in (plan, usual))
-    added = [step for step in plan.steps if step.task.id not in before]
-    gone = [step for step in usual.steps if step.task.id not in now]
+    now, before = ({step.task.case.id for step in one.steps} for one in (plan, usual))
+    added = [step for step in plan.steps if step.task.case.id not in before]
+    gone = [step for step in usual.steps if step.task.case.id not in now]
     if added:
         return (f"на {text.plural(len(added), 'дело', 'дела', 'дел')} больше ({kinds(added)}), "
                 f"работа длиннее на {text.work_time(plan.needed - usual.needed)}.")

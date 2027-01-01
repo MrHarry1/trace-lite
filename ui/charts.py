@@ -74,7 +74,7 @@ def plan_figure(plans: dict[str, Plan], chosen: str) -> go.Figure:
                   "dash": "solid" if is_chosen else dashes[order]},
             marker={"size": [0, *([8] * len(plan.steps))], "line": {"color": PAPER, "width": 1.5}},
             customdata=["Начало", *(
-                f"{step.task.name}, {text.money(step.task.amount)}<br>Прошло {text.work_time(step.spent)}, "
+                f"{step.task.case.name}, {text.money(step.task.case.amount)}<br>Прошло {text.work_time(step.spent)}, "
                 f"проверено {text.percent(step.amount / plan.amount)} денег" for step in plan.steps)],
             hovertemplate="%{customdata}<extra></extra>")
     plan = plans[chosen]

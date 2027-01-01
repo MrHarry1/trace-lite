@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from trace_lite import assistant, roles, text
-from trace_lite.advice import ADVICE, VICTIM_NOTE, Advice, account_advice
+from trace_lite.advice import ADVICE, VICTIM_NOTE, Advice, account_advice, doubt
 from trace_lite.analysis import Analysis
 from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.ledger import Transfer
@@ -16,7 +16,7 @@ from trace_lite.network import Group, View, account_view, group_view, scheme_vie
 from trace_lite.report import account_report, scheme_report
 from trace_lite.schemes.base import Scheme
 from ui import network_figures, state, style
-from ui.widgets import account_summary, ask_for_file, mark_button, shortened, with_risk_colors
+from ui.widgets import account_summary, ask_for_file, mark_button, shortened, why, with_risk_colors
 
 WHOLE = "Вся сеть"
 
@@ -120,6 +120,8 @@ def case(analysis: Analysis) -> None:
     with right:
         style.html(style.score(found))
         style.html(f"<p>{escape(scheme.story)}</p>")
+        if why_not_high := doubt(analysis, scheme):
+            style.html(f"<p><b>Почему не высокий риск.</b> {escape(why_not_high)}</p>")
         advice(ADVICE[scheme.kind])
         mark_button(scheme.id, "дело", found.score, scheme.story, is_wide=True)
         st.download_button("Скачать отчёт PDF", scheme_report(analysis, scheme), f"trace-lite-{scheme.id}.pdf",
@@ -152,7 +154,7 @@ def account(analysis: Analysis) -> None:
             style.note(f"Не поместилось: {text.plural(view.hidden, 'счёт', 'счёта', 'счетов')}. "
                        "Показаны соседи с самой высокой оценкой.")
         st.subheader("Почему такая оценка")
-        style.html(style.reasons(analysis.accounts[name]))
+        why(analysis.accounts[name])
         explanation(analysis, name)
     with right:
         account_card(analysis, name)

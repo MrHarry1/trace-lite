@@ -6,7 +6,7 @@ import pytest
 from conftest import NOON
 
 from trace_lite.config import LEVEL_HIGH
-from trace_lite.plan import BY_MONEY, BY_RETURN, BY_RISK, ORDERS, SINGLE, build_plan
+from trace_lite.plan import BY_MONEY, BY_RETURN, BY_RISK, ORDERS, build_plan
 from trace_lite.quality import SIMPLE, compare_selections, simple_rules
 
 DAY, CHECK = timedelta(hours=8), timedelta(minutes=6)
@@ -21,7 +21,7 @@ def test_working_day_on_the_demo_file(demo):
 
 def test_operation_from_two_cases_is_checked_once(demo):
     plan = build_plan(demo, DAY, CHECK)
-    different = {item.id for step in plan.steps for item in step.task.transfers}
+    different = {item.id for step in plan.steps for item in step.task.case.transfers}
     assert sum(step.operations for step in plan.steps) == len(different)
     assert plan.needed == len(different) * CHECK
 
@@ -33,7 +33,7 @@ def test_overlapping_cases_share_time_and_money(book, order):
     for k in range(3):
         book.pay(NOON + timedelta(minutes=10 + 10 * k), "HUB", f"A{k}", 49_900)
     plan = build_plan(book.analyze(), DAY, CHECK, order)
-    assert {step.task.name for step in plan.steps} == {"Цепочка посредников", "Серия ниже порога"}
+    assert {step.task.case.name for step in plan.steps} == {"Цепочка посредников", "Серия ниже порога"}
     assert plan.needed == 4 * CHECK
     assert plan.amount == 150_000
     assert plan.share == 1
@@ -47,14 +47,14 @@ def test_plan_fits_the_time_and_loses_no_case(demo, order, hours):
     assert plan.spent <= plan.available
     assert [*plan.done, *plan.later] == list(plan.steps)
     assert not plan.later or plan.later[0].spent > plan.available
-    assert {step.task.id for step in plan.steps} == {
+    assert {step.task.case.id for step in plan.steps} == {
         scheme.id for scheme in demo.schemes if demo.riskiest(scheme).score >= LEVEL_HIGH}
 
 
 def test_orders_differ_in_what_comes_first(demo):
     plans = {order: build_plan(demo, DAY, CHECK, order) for order in ORDERS}
     scores = [step.task.score for step in plans[BY_RISK].steps]
-    amounts = [step.task.amount for step in plans[BY_MONEY].steps]
+    amounts = [step.task.case.amount for step in plans[BY_MONEY].steps]
     assert scores == sorted(scores, reverse=True)
     assert amounts == sorted(amounts, reverse=True)
     assert plans[BY_RETURN].share > plans[BY_MONEY].share > plans[BY_RISK].share
@@ -64,10 +64,9 @@ def test_orders_differ_in_what_comes_first(demo):
 @pytest.mark.parametrize("border", [40, LEVEL_HIGH, 90])
 def test_every_operation_above_the_border_is_in_the_plan(demo, border):
     plan = build_plan(demo, DAY, CHECK, border=border)
-    planned = {item.id for step in plan.steps for item in step.task.transfers}
+    planned = {item.id for step in plan.steps for item in step.task.case.transfers}
     assert {item for item, found in demo.transfers.items() if found.score >= border} <= planned
     assert all(step.task.score >= border for step in plan.steps)
-    assert any(step.task.name == SINGLE for step in plan.steps) == (border < LEVEL_HIGH)
 
 
 def test_calm_file_needs_no_time(book):

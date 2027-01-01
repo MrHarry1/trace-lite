@@ -14,7 +14,7 @@ import pandas as pd
 from trace_lite import roles, text
 from trace_lite.accounts import AccountRisk
 from trace_lite.codes import AMOUNT
-from trace_lite.config import DEFAULT, HIGH, Config
+from trace_lite.config import DEFAULT, HIGH, LEVEL_MEDIUM, Config
 from trace_lite.features import Features
 from trace_lite.ledger import Ledger, Transfer
 from trace_lite.profiles import Profile, build_profiles
@@ -40,6 +40,10 @@ class Analysis:
     def schemes_of(self, account: str) -> list[Scheme]:
         """Схемы, в которых участвует счёт."""
         return [scheme for scheme in self.schemes if account in scheme.roles]
+
+    def schemes_with(self, transfer_id: str) -> list[Scheme]:
+        """Схемы, в которые входит операция. Их бывает несколько."""
+        return [scheme for scheme in self.schemes if transfer_id in scheme.transfer_ids]
 
     def riskiest(self, scheme: Scheme) -> Assessment:
         """Самая высокая оценка среди операций схемы. Она же оценка всего дела."""
@@ -72,15 +76,15 @@ def _single_amounts(
     ledger: Ledger, features: Features, schemes: Sequence[Scheme],
     transfers: dict[str, Assessment], config: Config,
 ) -> list[Scheme]:
-    """Одиночные необычные суммы тоже попадают в очередь проверки отдельными делами."""
+    """Одиночные необычные суммы тоже становятся делами, если оценка средняя или высокая."""
     covered = {item for scheme in schemes for item in scheme.transfer_ids}
     return [
-        _single_amount(item, features, config) for item in ledger.transfers
-        if item.id not in covered and transfers[item.id].level == HIGH
+        _single_amount(item, transfers[item.id], features, config) for item in ledger.transfers
+        if item.id not in covered and transfers[item.id].score >= LEVEL_MEDIUM
     ]
 
 
-def _single_amount(item: Transfer, features: Features, config: Config) -> Scheme:
+def _single_amount(item: Transfer, found: Assessment, features: Features, config: Config) -> Scheme:
     amount, versus = text.money(item.amount), features.versus_usual(item)
     return Scheme(
         kind=AMOUNT,
@@ -90,14 +94,14 @@ def _single_amount(item: Transfer, features: Features, config: Config) -> Scheme
               "Схемы вокруг не видно, стоит уточнить цель перевода.",
         roles={item.sender: roles.UNUSUAL_SENDER, item.receiver: roles.UNUSUAL_RECEIVER},
         transfer_signals={},
-        account_signals={
+        account_signals={  # средняя оценка операции счёт ни в чём не подозревает
             item.sender: role_signal(
                 AMOUNT, roles.UNUSUAL_SENDER,
                 f"Отправил {amount}: {versus}. Возможна крупная покупка или обман", config),
             item.receiver: role_signal(
                 AMOUNT, roles.UNUSUAL_RECEIVER,
                 f"Получил {amount} от {item.sender}, для отправителя это необычно много", config),
-        },
+        } if found.level == HIGH else {},
     )
 
 

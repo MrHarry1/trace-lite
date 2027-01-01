@@ -12,7 +12,8 @@ from streamlit.elements.arrow import DataframeState
 
 from trace_lite import text
 from trace_lite.analysis import Analysis
-from trace_lite.config import level_of
+from trace_lite.config import LEVEL_HIGH, MEDIUM, level_of
+from trace_lite.scoring import Assessment
 from ui import state, style
 
 MAX_ROWS = 5_000  # больше строк браузеру тяжело, а поиск всё равно идёт по всему файлу
@@ -62,6 +63,14 @@ def clicked_row(event: DataframeState, table: pd.DataFrame) -> pd.Series:
     """Строка таблицы, на которую нажали. Пока не нажали или строку убрал фильтр, это первая строка."""
     cells = event.selection.cells
     return table.iloc[cells[0][0] if cells and cells[0][0] < len(table) else 0]
+
+
+def why(found: Assessment) -> None:
+    """Причины оценки, а у средней ещё и правило, которое не пускает её выше."""
+    style.html(style.reasons(found))
+    if found.is_limited and found.level == MEDIUM:
+        style.note("Эти признаки только усиливают другие. Без признака поведения оценка не поднимается "
+                   f"выше {LEVEL_HIGH - 1}.")
 
 
 def account_summary(analysis: Analysis, name: str) -> None:

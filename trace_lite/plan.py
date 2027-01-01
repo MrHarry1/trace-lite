@@ -18,41 +18,30 @@ import networkx as nx
 
 from trace_lite.analysis import Analysis
 from trace_lite.config import LEVEL_HIGH
-from trace_lite.ledger import Transfer
 from trace_lite.schemes.base import Scheme
 
 BY_RISK = "По риску"
 BY_MONEY = "По сумме"
 BY_RETURN = "По отдаче"
-SINGLE = "Отдельная операция"
 
 
 @dataclass(frozen=True)
 class Task:
-    """Что проверить: дело или операция, которая ни в одно дело не вошла."""
+    """Дело, которое надо проверить, и его оценка."""
 
-    name: str
-    story: str
-    amount: float
+    case: Scheme
     score: int
-    transfers: tuple[Transfer, ...]
-    sources: tuple[Transfer, ...]  # операции, которыми деньги вошли в дело
-    scheme: Scheme | None = None
-
-    @property
-    def id(self) -> str:
-        return self.scheme.id if self.scheme else self.transfers[0].id
 
     @property
     def expected(self) -> float:
         """Отдача от одной проверки: сумма с поправкой на риск, делённая на число операций."""
-        return self.amount * self.score / 100 / len(self.transfers)
+        return self.case.amount * self.score / 100 / len(self.case.transfers)
 
 
 # По какому числу сравнивать дела. Чем оно больше, тем раньше дело в очереди.
 ORDERS = {
-    BY_RISK: lambda task: (task.score, task.amount),
-    BY_MONEY: lambda task: (task.amount, task.score),
+    BY_RISK: lambda task: (task.score, task.case.amount),
+    BY_MONEY: lambda task: (task.case.amount, task.score),
     BY_RETURN: lambda task: (task.expected, task.score),
 }
 
@@ -120,50 +109,35 @@ def build_plan(
     order: str = BY_RISK, border: int = LEVEL_HIGH,
 ) -> Plan:
     """Расставляет дела с оценкой от border и считает, сколько времени уйдёт на каждое."""
-    tasks = sorted(_tasks(analysis, border), key=ORDERS[order], reverse=True)
+    scored = (Task(scheme, analysis.riskiest(scheme).score) for scheme in analysis.schemes)
+    tasks = sorted((task for task in scored if task.score >= border), key=ORDERS[order], reverse=True)
     steps: list[Step] = []
     seen: set[str] = set()
     amount = 0.0
-    for task, money in zip(tasks, _new_money(tasks), strict=True):
-        fresh = {item.id for item in task.transfers} - seen
+    for task, money in zip(tasks, _new_money([task.case for task in tasks]), strict=True):
+        fresh = task.case.transfer_ids - seen
         seen |= fresh
         amount += money
         steps.append(Step(task, len(fresh), len(seen) * per_operation, amount))
     return Plan(steps, available)
 
 
-def _new_money(tasks: Sequence[Task]) -> Iterator[float]:
+def _new_money(cases: Sequence[Scheme]) -> Iterator[float]:
     """Сколько денег каждое дело добавляет к уже проверенным.
 
     Дела с общими операциями двигают одни и те же деньги. Вместе они стоят столько, сколько
     вошло в них снаружи, в каком бы порядке их ни проверяли.
     """
     links = nx.Graph()
-    for number, task in enumerate(tasks):
-        links.add_edges_from((number, item) for item in task.transfers)
+    for number, case in enumerate(cases):
+        links.add_edges_from((number, item) for item in case.transfers)
     left: dict[int, list[float]] = {}  # у связанных дел общий остаток
     for together in nx.connected_components(links):
         numbers = [number for number in together if isinstance(number, int)]
-        inside = {item for number in numbers for item in {*tasks[number].transfers} - {*tasks[number].sources}}
-        entered = {item for number in numbers for item in tasks[number].sources} - inside
+        inside = {item for number in numbers for item in {*cases[number].transfers} - {*cases[number].sources}}
+        entered = {item for number in numbers for item in cases[number].sources} - inside
         left |= dict.fromkeys(numbers, [sum(item.amount for item in entered)])
-    for number, task in enumerate(tasks):
-        money = min(task.amount, left[number][0])
+    for number, case in enumerate(cases):
+        money = min(case.amount, left[number][0])
         left[number][0] -= money
         yield money
-
-
-def _tasks(analysis: Analysis, border: int) -> list[Task]:
-    inside = {item for scheme in analysis.schemes for item in scheme.transfer_ids}
-    cases = [
-        Task(scheme.name, scheme.story, scheme.amount, analysis.riskiest(scheme).score, scheme.transfers,
-             scheme.sources, scheme)
-        for scheme in analysis.schemes
-    ]
-    singles = [
-        Task(SINGLE, f"{item.sender} → {item.receiver}: {'; '.join(found.reasons)}", item.amount, found.score,
-             (item,), (item,))
-        for item in analysis.ledger.transfers
-        if item.id not in inside and (found := analysis.transfers[item.id]).score >= border
-    ]
-    return [task for task in [*cases, *singles] if task.score >= border]

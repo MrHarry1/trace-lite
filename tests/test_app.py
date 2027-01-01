@@ -315,7 +315,8 @@ def test_assistant_answer_is_marked_as_a_draft(opened):
 def test_method_page_shows_quality_and_limits(opened):
     opened.switch_page(PAGES["Метод"]).run()
     assert not opened.exception
-    for part in ("Где система ошибается", "Чего система не делает", "Из 100 тревог верны"):
+    for part in ("Где система ошибается", "Чего система не делает", "Из 100 тревог верны",
+                 "модель сомневается в 1 тревоге из 102: T000181"):
         assert part in words(opened)
 
 
@@ -407,6 +408,12 @@ def test_hidden_scheme_is_found_on_the_page(trial):
     shown = words(trial)
     assert "Схема найдена целиком: 4 операции из 4" in shown
     assert "Посторонних переводов рядом: 6, высокий риск по ошибке получили: 0" in shown
+
+
+def test_scheme_is_hidden_twenty_more_times(trial):
+    press(trial, "Повторить 20 раз")
+    assert "Целиком нашли 20 из 20" in trial.info[0].value
+    assert "994 из 1000" in trial.info[0].value
 
 
 def test_page_explains_which_border_is_crossed(trial):

@@ -314,11 +314,12 @@ def agreement(file: state.Opened) -> str:
     opinion = file.analysis.opinion
     if not opinion.alarms:
         return f"В файле {file.name} тревог нет."
-    answer = f"В файле {file.name} тревог {text.number(len(opinion.alarms))}: модель согласна "
-    if not opinion.doubts:
-        return answer + "со всеми."
-    some = ", ".join(sorted(opinion.doubts)[:3]) + (" и других" if len(opinion.doubts) > 3 else "")
-    return answer + f"не со всеми, сомневается в {text.number(len(opinion.doubts))}: {some}."
+    every, doubts = text.number(len(opinion.alarms)), sorted(opinion.doubts)
+    if not doubts:
+        return f"В файле {file.name} модель согласна со всеми тревогами, их {every}."
+    count = text.plural(len(doubts), "тревоге", "тревогах", "тревогах")
+    some = ", ".join(doubts[:3]) + (" и других" if len(doubts) > 3 else "")
+    return f"В файле {file.name} модель сомневается в {count} из {every}: {some}."
 
 
 # --- Ограничения и этика ------------------------------------------------------------------------

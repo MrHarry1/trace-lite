@@ -19,6 +19,8 @@ from ui import state, style
 from ui.widgets import draw_case, transfers_table, with_risk_colors
 
 TRIES = 20
+# Большую проверку запускает python -m research.hidden. Она идёт несколько минут, поэтому на странице только итог
+BIG_TRIAL = "Так же мы спрятали 1000 случайных схем в наших границах. Целиком нашлись **994 из 1000**."
 WHOLE, PART, MISSED = "целиком", "часть", "не видно"
 
 
@@ -139,7 +141,7 @@ def again(plot: Plot, values: Values) -> None:
                  f"высокий риск по ошибке получили {total.false_alarms}."
                  if total.strangers else "")
     st.info(f"Спрятали ещё {total.tries} раз на случайных счетах и в разные дни. "
-            f"Целиком нашли {total.whole} из {total.tries}.{strangers}")
+            f"Целиком нашли {total.whole} из {total.tries}.{strangers}\n\n{BIG_TRIAL}")
 
 
 def open_on_graph(outcome: Outcome) -> None:

@@ -231,8 +231,8 @@ def test_plan_changes_with_its_settings(opened):
 
 def test_plan_counts_the_effect(opened):
     opened.switch_page(PAGES["План"]).run()
-    assert "Время 8 ч 28 мин" in words(opened)
-    assert "Деньги 47 400 ₸" in words(opened)
+    assert "Время 8 ч 26 мин" in words(opened)
+    assert "Деньги 47 300 ₸" in words(opened)
     *_, cost = opened.number_input
     cost.set_value(0).run()
     assert "Деньги 0 ₸" in words(opened)

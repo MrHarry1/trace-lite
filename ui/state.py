@@ -48,7 +48,8 @@ def rules_version() -> int:
 
     Если при открытой программе поправить порог в config.py, всё посчитается заново без перезапуска.
     """
-    return hash(tuple(sorted((str(path), path.stat().st_mtime_ns) for path in (ROOT / "trace_lite").rglob("*.py"))))
+    files = (path for path in (ROOT / "trace_lite").rglob("*") if path.suffix in (".py", ".json"))
+    return hash(tuple(sorted((str(path), path.stat().st_mtime_ns) for path in files)))
 
 
 def fingerprint(file: Opened) -> tuple[int, int]:

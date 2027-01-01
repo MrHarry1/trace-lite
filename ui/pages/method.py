@@ -9,6 +9,7 @@ import streamlit as st
 from trace_lite import codes, text
 from trace_lite.analysis import Analysis
 from trace_lite.config import DEFAULT, LEVEL_HIGH, LEVEL_MEDIUM
+from trace_lite.opinion import model
 from trace_lite.quality import Quality
 from trace_lite.scoring import Assessment, Signal, combine
 from ui import charts, state, style
@@ -270,6 +271,56 @@ def rare_fraud(measured: Quality) -> None:
             "Зато проверять приходится несколько операций из тысячи, а не весь файл.")])
 
 
+# --- Второе мнение ------------------------------------------------------------------------------
+
+FILE_LENGTHS = (  # печатает python -m research.train
+    ("Месяц", "96", "99", "47"),
+    ("Неделя", "71", "99", "6"),
+    ("3 дня", "46", "98", "2"),
+    ("1 день", "62", "97", "2"),
+)
+
+
+def second_opinion(file: state.Opened) -> None:
+    """Обученная модель рядом с правилами: чем она помогает и почему оценку ставит не она."""
+    st.subheader("Второе мнение обученной модели")
+    style.lead("Оценку ставят правила: её можно проверить на бумаге. Рядом работает модель, которая наших правил не "
+               "знает. Это сто деревьев решений, и учились они на других выдуманных месяцах с известными ответами. "
+               "Оценку модель не меняет, а только говорит, согласна ли она с тревогой.")
+    left, right = st.columns([5, 4], gap="large")
+    with left:
+        st.markdown("**Сколько тревог из 100 оказались верными**")
+        numbers_table("opinion", ("Файл за", "Все тревоги", "Модель согласна", "Модель сомневается"), FILE_LENGTHS)
+        style.note("Те же 20 проверочных месяцев, целиком и разрезанные на короткие файлы. Повторить обучение и "
+                   "проверку: python -m research.train")
+        style.note(agreement(file))
+    with right:
+        style.paragraphs([
+            ("В коротком файле не хватает истории.",
+             "Мастеру каждый день платят разные люди, а вечером он переводит выручку. За месяц видно, что это его "
+             "работа, а за три дня это выглядит как сбор денег. Модель почти все такие тревоги узнаёт, и эти дела "
+             "стоят в конце очереди."),
+            ("На что она смотрит.",
+             f"Больше всего на сумму: на ней держится {percent(sum(list(model().importance.values())[:3]))} решений. "
+             "Потом на то, как часто счёт отправляет деньги, сколько людей платят получателю и куда деньги ушли "
+             "дальше."),
+            ("Чего она не видит.",
+             "Возраст счёта и канал в неё не попадают, а город только как скорость между двумя оплатами."),
+        ])
+
+
+def agreement(file: state.Opened) -> str:
+    """Что модель думает о тревогах открытого файла."""
+    opinion = file.analysis.opinion
+    if not opinion.alarms:
+        return f"В файле {file.name} тревог нет."
+    answer = f"В файле {file.name} тревог {text.number(len(opinion.alarms))}: модель согласна "
+    if not opinion.doubts:
+        return answer + "со всеми."
+    some = ", ".join(sorted(opinion.doubts)[:3]) + (" и других" if len(opinion.doubts) > 3 else "")
+    return answer + f"не со всеми, сомневается в {text.number(len(opinion.doubts))}: {some}."
+
+
 # --- Ограничения и этика ------------------------------------------------------------------------
 
 
@@ -312,4 +363,5 @@ small_signs()
 ideas(file.analysis)
 borders()
 quality()
+second_opinion(file)
 boundaries()

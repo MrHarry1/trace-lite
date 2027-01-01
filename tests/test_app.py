@@ -9,8 +9,10 @@ import pytest
 from conftest import DEMO, NOON, ROOT, Book
 from streamlit.testing.v1 import AppTest
 
+from trace_lite import analyze
 from trace_lite.codes import STRUCTURING
 from trace_lite.marks import CONFIRMED
+from trace_lite.quality import generate
 from ui.charts import history_figure
 
 PAGES = {
@@ -151,6 +153,29 @@ def test_two_cities_with_a_usual_amount_are_easy_to_see():
     shown = words(section(app, "Уточнить"))
     for part in ("Два города", "город не может быть единственной причиной", "Уточнить у владельца"):
         assert part in shown
+
+
+def test_case_the_trained_model_doubts_is_the_last_in_the_queue(opened, demo):
+    shown = words(section(opened, "Дела"))
+    assert "Обученная модель сомневается в 1 деле из 27: оно стоит после остальных" in shown
+    assert "Второе мнение" not in shown  # на первом экране таких дел нет
+    press(opened, "Показать ещё 19")
+    shown = words(opened)
+    assert shown.count("Второе мнение") == 1
+    assert shown.index("Второе мнение") > shown.rindex("из 100")  # это последняя карточка
+    opened.session_state["operations_query"] = min(demo.opinion.doubts)
+    assert "Обученная модель сомневается" in words(section(opened, "Операции"))
+
+
+def test_short_file_shows_what_only_the_model_noticed():
+    """За три дня правилам не хватает истории: часть тревог лишняя, а часть схем видит только модель."""
+    three_days = list(generate(101).cut(3))[4].transactions
+    opinion = analyze(three_days).opinion
+    assert opinion.doubts and opinion.extra
+    app = upload(start(), "три дня.csv", three_days.to_csv(index=False).encode())
+    assert "они стоят после остальных" in words(section(app, "Дела"))
+    assert "Заметила только обученная модель" in words(section(app, "Уточнить"))
+    assert set(app.dataframe[0].value["Операция"]) == opinion.extra
 
 
 def test_operation_opens_every_case_it_belongs_to():

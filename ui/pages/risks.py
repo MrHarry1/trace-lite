@@ -17,7 +17,17 @@ from trace_lite.results import results_csv
 from trace_lite.schemes.base import Scheme
 from ui import charts, state, style
 from ui.miniature import miniature
-from ui.widgets import account_summary, ask_for_file, choose_row, mark_button, shortened, why, with_risk_colors
+from ui.widgets import (
+    account_summary,
+    ask_for_file,
+    case_doubt,
+    choose_row,
+    mark_button,
+    shortened,
+    transfers_table,
+    why,
+    with_risk_colors,
+)
 
 CASES, TO_ASK, OPERATIONS, ACCOUNTS, MARKED = "Дела", "Уточнить", "Операции", "Счета", state.MARKED
 FIRST_CASES = 8
@@ -54,23 +64,36 @@ def header(analysis: Analysis, urgent: int, to_ask: int) -> None:
 
 
 def urgent_cases(analysis: Analysis, schemes: Sequence[Scheme]) -> None:
-    """Очередь дел с высоким риском, от самых важных."""
+    """Очередь дел с высоким риском, от самых важных. Сомнительные и уже проверенные стоят в конце."""
     if not schemes:
         st.info("Дел с высоким риском в этом файле нет.")
-    checked = [scheme for scheme in schemes if scheme.id in state.outcomes()]
+    doubtful = {scheme.id for scheme in schemes if analysis.opinion.doubts_case(scheme)}
+    if doubtful:
+        where = "оно стоит" if len(doubtful) == 1 else "они стоят"
+        style.note(f"Обученная модель сомневается в {text.plural(len(doubtful), 'деле', 'делах', 'делах')} из "
+                   f"{len(schemes)}: {where} после остальных.")
+    checked = {scheme.id for scheme in schemes if scheme.id in state.outcomes()}
     if checked:
         style.note(f"Проверено дел: {len(checked)} из {len(schemes)}. Они стоят в конце списка.")
-    cases(analysis, [*(scheme for scheme in schemes if scheme not in checked), *checked], CASES)
+    cases(analysis, sorted(schemes, key=lambda scheme: (scheme.id in checked, scheme.id in doubtful)), CASES)
 
 
 def unclear_cases(analysis: Analysis, schemes: Sequence[Scheme]) -> None:
     """Дела, где необычное есть, но для высокого риска его мало. Например, два города при обычной сумме."""
-    if not schemes:
+    opinion = analysis.opinion
+    if not schemes and not opinion.extra:
         st.info("Дел с оценкой ниже 70 в этом файле нет.")
         return
-    style.note("Здесь что-то необычное уже есть, но для высокого риска этого мало. Оценку мы не завышаем, а сразу "
-               "пишем, что проверить: часто хватает одного вопроса владельцу счёта.")
-    cases(analysis, schemes, TO_ASK)
+    if schemes:
+        style.note("Здесь что-то необычное уже есть, но для высокого риска этого мало. Оценку мы не завышаем, а сразу "
+                   "пишем, что проверить: часто хватает одного вопроса владельцу счёта.")
+        cases(analysis, schemes, TO_ASK)
+    if opinion.extra:
+        st.subheader("Заметила только обученная модель")
+        style.note("Правилам признаков для высокого риска мало, а модель считает эти операции похожими на "
+                   "подозрительные. Оценку это не меняет.")
+        transfers_table(analysis, sorted((analysis.ledger.by_id[item] for item in opinion.extra),
+                                         key=lambda item: -opinion.chances[item.id]))
 
 
 def cases(analysis: Analysis, schemes: Sequence[Scheme], place: str) -> None:
@@ -94,6 +117,7 @@ def case(analysis: Analysis, scheme: Scheme) -> None:
     found, why_not_high = analysis.riskiest(scheme), doubt(analysis, scheme)
     explained = (f"<p><b>Почему не высокий риск.</b> {escape(why_not_high)}</p>"
                  f"<p><b>Что проверить.</b> {escape(advice_for(scheme).check)}</p>" if why_not_high else "")
+    explained += case_doubt(analysis, scheme)
     with st.container(border=True, key=f"case_{scheme.id}"):
         style.html(
             f'<article class="t-case"><b style="color:{style.TEXT[found.level]}">{found.score}<small>из 100</small></b>'
@@ -145,6 +169,8 @@ def operation(analysis: Analysis, item_id: str) -> None:
     style.html(f'<p class="t-lead">{escape(item.sender)} → {escape(item.receiver)}, '
                f'<b>{text.money(item.amount)}</b><br><span class="t-note">{escape(details)}</span></p>')
     why(found)
+    if about := analysis.opinion.about(item.id):
+        style.html(f"<p><b>Второе мнение.</b> {escape(about)}</p>")
     st.plotly_chart(charts.history_figure(analysis, item), theme=None, config={"displayModeBar": False},
                     key=f"history_{item.id}")
     usual = analysis.features.usual(item)
@@ -276,7 +302,8 @@ def case_details(analysis: Analysis, scheme: Scheme) -> None:
     found = analysis.riskiest(scheme)
     st.subheader(scheme.name)
     style.html(style.score(found))
-    style.html(f"<p>{escape(scheme.story)}</p><p><b>Что проверить.</b> {escape(advice_for(scheme).check)}</p>")
+    style.html(f"<p>{escape(scheme.story)}</p><p><b>Что проверить.</b> {escape(advice_for(scheme).check)}</p>"
+               f"{case_doubt(analysis, scheme)}")
     with st.container(horizontal=True):
         if st.button("Открыть на графе", key="marked_case", icon=":material/account_tree:"):
             state.show_case(scheme.id)

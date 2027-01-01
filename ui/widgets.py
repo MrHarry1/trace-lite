@@ -17,6 +17,7 @@ from trace_lite.config import HIGH, LEVEL_HIGH, LOW, MEDIUM, level_of
 from trace_lite.ledger import Transfer
 from trace_lite.marks import CLEARED, CONFIRMED
 from trace_lite.network import View, scheme_view
+from trace_lite.opinion import CASE_DOUBT
 from trace_lite.schemes.base import Scheme
 from trace_lite.scoring import Assessment
 from ui import network_figures, state, style
@@ -113,6 +114,11 @@ def why(found: Assessment) -> None:
     if found.is_limited and found.level == MEDIUM:
         style.note("Эти признаки только усиливают другие. Без признака поведения оценка не поднимается "
                    f"выше {LEVEL_HIGH - 1}.")
+
+
+def case_doubt(analysis: Analysis, scheme: Scheme) -> str:
+    """Абзац для дела, в котором обученная модель сомневается. Если не сомневается, пусто."""
+    return f"<p><b>Второе мнение.</b> {CASE_DOUBT}</p>" if analysis.opinion.doubts_case(scheme) else ""
 
 
 def account_summary(analysis: Analysis, name: str) -> None:

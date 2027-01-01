@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 
 import pandas as pd
 
@@ -17,6 +18,7 @@ from trace_lite.codes import AMOUNT
 from trace_lite.config import DEFAULT, HIGH, LEVEL_MEDIUM, Config
 from trace_lite.features import Features
 from trace_lite.ledger import Ledger, Transfer
+from trace_lite.opinion import Opinion, second_opinion
 from trace_lite.profiles import Profile, build_profiles
 from trace_lite.schemes import find_schemes
 from trace_lite.schemes.base import Scheme, role_signal
@@ -48,6 +50,11 @@ class Analysis:
     def riskiest(self, scheme: Scheme) -> Assessment:
         """Самая высокая оценка среди операций схемы. Она же оценка всего дела."""
         return _riskiest(scheme, self.transfers)
+
+    @cached_property
+    def opinion(self) -> Opinion:
+        """Второе мнение обученной модели. Считается, когда понадобится, и на оценки не влияет."""
+        return second_opinion(self.ledger, (item for item, found in self.transfers.items() if found.level == HIGH))
 
 
 def analyze(transactions: pd.DataFrame, config: Config = DEFAULT) -> Analysis:

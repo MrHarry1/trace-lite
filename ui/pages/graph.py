@@ -12,7 +12,7 @@ from trace_lite.network import Group, account_view, group_view
 from trace_lite.report import account_report, scheme_report
 from trace_lite.schemes.base import Scheme
 from ui import network_figures, state, style
-from ui.widgets import account_summary, ask_for_file, draw, draw_case, mark_button, transfers_table, why
+from ui.widgets import account_summary, ask_for_file, case_doubt, draw, draw_case, mark_button, transfers_table, why
 
 WHOLE = "Вся сеть"
 
@@ -51,7 +51,7 @@ def case(analysis: Analysis) -> None:
         transfers_table(analysis, scheme.transfers)
     with right:
         style.html(style.score(found))
-        style.html(f"<p>{escape(scheme.story)}</p>")
+        style.html(f"<p>{escape(scheme.story)}</p>{case_doubt(analysis, scheme)}")
         if why_not_high := doubt(analysis, scheme):
             style.html(f"<p><b>Почему не высокий риск.</b> {escape(why_not_high)}</p>")
         advice(advice_for(scheme))

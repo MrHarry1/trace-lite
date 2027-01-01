@@ -31,6 +31,7 @@ from trace_lite.config import HIGH, LOW, MEDIUM
 from trace_lite.fonts import BOLD, REGULAR
 from trace_lite.ledger import Transfer
 from trace_lite.network import View, account_view, scheme_view
+from trace_lite.opinion import CASE_DOUBT
 from trace_lite.schemes.base import Scheme
 from trace_lite.scoring import Assessment
 
@@ -55,6 +56,7 @@ def scheme_report(analysis: Analysis, scheme: Scheme) -> bytes:
     ]
     return _build(scheme.name, [
         _paragraph(escape(scheme.story)),
+        *([_paragraph(f"<b>Второе мнение.</b> {CASE_DOUBT}")] if analysis.opinion.doubts_case(scheme) else []),
         _picture(scheme_view(analysis, scheme), analysis),
         *_advice(advice_for(scheme), doubt(analysis, scheme)),
         *_transfers("Операции по порядку", analysis, scheme.transfers),

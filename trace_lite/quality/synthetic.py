@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import pairwise
@@ -44,6 +45,16 @@ class Labelled:
     transactions: pd.DataFrame
     suspicious: dict[str, str]  # операция и вид схемы, в которую она входит
     tricky: dict[str, str]  # честная операция, похожая на подозрительную, и что это на самом деле
+
+    def cut(self, days: int) -> Iterator[Labelled]:
+        """Тот же месяц, разрезанный на короткие файлы. Система не видит, что было до и после куска."""
+        part = (self.transactions["timestamp"] - START) // timedelta(days=days)
+        for _, table in self.transactions.groupby(part):
+            ids = set(table["transaction_id"])
+            yield Labelled(
+                table.reset_index(drop=True),
+                {item: kind for item, kind in self.suspicious.items() if item in ids},
+                {item: what for item, what in self.tricky.items() if item in ids})
 
 
 class _World:

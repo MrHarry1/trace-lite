@@ -1,5 +1,7 @@
 # Одинаковые переводы строк на всех компьютерах: иначе results.csv на Windows изменится сам собой
 * text=auto eol=lf
+# Командная строка Windows понимает только свои переводы строк
+*.bat text eol=crlf
 *.ttf binary
 *.woff2 binary
 *.pdf binary
